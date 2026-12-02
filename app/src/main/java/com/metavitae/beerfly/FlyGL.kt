@@ -428,7 +428,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     // all around (a cube map) for the glass to reflect. Until it has a reading: a soft light from above.
     private val sunDir = floatArrayOf(0.30f, 0.90f, 0.30f); private val sunCol = floatArrayOf(0.45f, 0.43f, 0.40f)
     private val sh = FloatArray(27).also { it[0] = 0.62f; it[1] = 0.60f; it[2] = 0.56f; it[3] = 0.12f; it[4] = 0.12f; it[5] = 0.11f }
-    private var envOn = false; private var envGain = 1f; private var envFrame = 0; private var lightLogged = false
+    private var envOn = false; private var envGain = 1f; private var envFrame = 0; private var lightLogged = false; private var lightReads = 0
     private val SH_K = floatArrayOf(0.282095f, -0.325735f, 0.325735f, -0.325735f, 0.273137f, -0.273137f, 0.078848f, -0.273137f, 0.136569f)
     private fun readLight(frame: Frame) {
         val le = frame.lightEstimate
@@ -444,7 +444,9 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
             val faces = le.acquireEnvironmentalHdrCubeMap()
             try { uploadEnv(faces) } finally { faces.forEach { it.close() } }
         } catch (e: Exception) { if (!lightLogged) Diary.note("LIGHT room picture failed: ${e.javaClass.simpleName}") }
-        if (!lightLogged) { lightLogged = true
+        // the first readings are blank while Google AR is still looking: log after ~10 s of readings, then every 3 minutes
+        lightReads++
+        if (lightReads == 300 || lightReads % 10800 == 0) { lightLogged = true
             Diary.note("LIGHT room's real light ON · main light from (%.2f, %.2f, %.2f) strength (%.2f, %.2f, %.2f) · all-around (%.2f, %.2f, %.2f) · room picture %s".format(
                 d[0], d[1], d[2], ci[0], ci[1], ci[2], c[0], c[1], c[2], if (envOn) "yes" else "no"))
         }

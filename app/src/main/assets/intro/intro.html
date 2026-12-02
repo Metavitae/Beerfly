@@ -37,6 +37,7 @@
   </div>
 </div>
 <script src="three.min.js"></script>
+<script src="mesh.js"></script>
 <script>
 'use strict';
 /* "Kithe presents Beerfly": the drunk pilot, written new for Beerfly (CC, 2026-12-02; founder chose it over "the
@@ -119,6 +120,62 @@ const wingTex = tex(256, 128, (x, w, h) => {
 const wingGeo = new THREE.PlaneGeometry(1, 0.5); wingGeo.translate(0.5, 0, 0);
 
 /* a beerfly: a glass mug of golden beer with a foam head and two pairs of wings */
+/* The game's own mug: the same model (mesh.js) and the same glass, sweat, beer and foam shaders as the game, so the
+   beerfly in the opening is the one you will catch. What shows through the glass and the beer is the opening's own sky,
+   drawn first without the mug (REAL.bg). If anything is missing, the simple mug below is used. */
+const REAL = (() => {
+  try {
+    const src = n => { if (APP) return K_.shader(n) || '';
+      for (const base of ['shaders/', '../shaders/']) { try { const x = new XMLHttpRequest(); x.open('GET', base + n, false); x.send(); if (x.status === 200 || (x.status === 0 && x.responseText)) return x.responseText; } catch (e) { } }
+      return ''; };
+    const common = src('common.glsl'), vert = src('fly.vert'), fr = { glass: src('glass.frag'), beer: src('beer.frag'), foam: src('foam.frag') };
+    if (!window.BEERFLY_MESH || !common || !vert || !fr.glass || !fr.beer || !fr.foam) return null;
+    const head = common.replace(/#extension[^\n]*\n/, '').replace(/samplerExternalOES/g, 'sampler2D');
+    const bg = new THREE.WebGLRenderTarget(4, 4); bg.texture.encoding = THREE.sRGBEncoding;
+    const dummy = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    const s3 = (x, y, z) => new THREE.Vector3(x, y, z);
+    // the opening's light: a sunny sky above, warm sand below, the sun up and to the right
+    const SH = [s3(0.66, 0.68, 0.72), s3(0.10, 0.17, 0.27), s3(0, 0, 0), s3(0, 0, 0), s3(0, 0, 0), s3(0, 0, 0), s3(0, 0, 0), s3(0, 0, 0), s3(0, 0, 0)];
+    const shared = {
+      uCam: { value: bg.texture }, uDepth: { value: dummy }, uEnv: { value: null },
+      uC0: { value: new THREE.Vector2(0, 0) }, uC1: { value: new THREE.Vector2(1, 0) }, uC2: { value: new THREE.Vector2(0, 1) }, uC3: { value: new THREE.Vector2(1, 1) },
+      uDepthOn: { value: 0 }, uLight: { value: s3(1, 1, 1) }, uFade: { value: 1 }, uGlow: { value: 0 }, uTime: { value: 0 },
+      uSunDir: { value: s3(3, 5, 4).normalize() }, uSunCol: { value: s3(1.25, 1.15, 0.95) }, uSH: { value: SH },
+      uEnvOn: { value: 0 }, uEnvGain: { value: 1 }, uViewR: { value: new THREE.Matrix3() }, uSeed: { value: 3 },
+      uVP: { value: new THREE.Matrix4() }, uView: { value: new THREE.Matrix4() }, uEyePos: { value: s3(0, 0, 0) },
+      uTilt: { value: new THREE.Vector2(0, 0) }, uWaveT: { value: 0 }, uBend: { value: 0 },
+      uCold: { value: 0.95 }, uPx: { value: 800 }, uTwirl: { value: 0 },
+    };
+    function geo(a) {
+      const ib = new THREE.InterleavedBuffer(a, 7), g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); g.setAttribute('p', new THREE.InterleavedBufferAttribute(ib, 3, 0));
+      g.setAttribute('n', new THREE.InterleavedBufferAttribute(ib, 3, 3)); g.setAttribute('e', new THREE.InterleavedBufferAttribute(ib, 1, 6));
+      return g;
+    }
+    const G = { glass: geo(BEERFLY_MESH.glass), beer: geo(BEERFLY_MESH.beer), foam: geo(BEERFLY_MESH.foam) };
+    function mesh(g, frag, opt) {
+      const u = Object.assign({}, shared, { uModel: { value: new THREE.Matrix4() }, uSlosh: { value: opt.slosh ? 1 : 0 } });
+      const m = new THREE.RawShaderMaterial({ vertexShader: vert, fragmentShader: head + frag, uniforms: u, side: opt.side, transparent: !!opt.glass, depthWrite: !opt.glass });
+      if (opt.glass) { m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; }
+      const me = new THREE.Mesh(g, m); me.frustumCulled = false; me.renderOrder = opt.order;
+      me.onBeforeRender = (r, sc, cam) => {
+        u.uModel.value.copy(me.matrixWorld);
+        u.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); u.uView.value.copy(cam.matrixWorldInverse);
+        u.uViewR.value.setFromMatrix4(cam.matrixWorldInverse); u.uEyePos.value.setFromMatrixPosition(cam.matrixWorld);
+        m.uniformsNeedUpdate = true;
+      };
+      return me;
+    }
+    return { bg, shared, make() {
+      const body = new THREE.Group();
+      body.add(mesh(G.beer, fr.beer, { slosh: true, side: THREE.DoubleSide, order: 1 }), mesh(G.foam, fr.foam, { slosh: true, side: THREE.DoubleSide, order: 1 }),
+               mesh(G.glass, fr.glass, { glass: true, side: THREE.BackSide, order: 7 }), mesh(G.glass, fr.glass, { glass: true, side: THREE.FrontSide, order: 8 }));
+      body.position.y = 0.5; body.rotation.y = Math.PI / 2;   // the game's mug stands on its middle with the handle behind; here it stands on its base, handle to the side
+      return body;
+    } };
+  } catch (e) { return null; }
+})();
+
 function makeBeerfly() {
   const g = new THREE.Group();
   const glassM = new THREE.MeshPhongMaterial({ color: '#e8f6ff', transparent: true, opacity: 0.3, shininess: 140, specular: '#ffffff', side: THREE.DoubleSide, depthWrite: false });
@@ -134,7 +191,8 @@ function makeBeerfly() {
   const drip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), foamM); drip.scale.y = 2.2; drip.position.set(0.12, -0.06, 0.41); foam.add(drip);
   const handle = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.055, 10, 24, Math.PI), new THREE.MeshPhongMaterial({ color: '#e8f6ff', transparent: true, opacity: 0.5, shininess: 140 }));
   handle.rotation.z = -Math.PI / 2; handle.position.set(0.4, 0.52, 0);
-  g.add(base, beer, foam, wall, handle);
+  const body = REAL ? REAL.make() : null;
+  if (body) g.add(body); else g.add(base, beer, foam, wall, handle);
   const wm = new THREE.MeshBasicMaterial({ map: wingTex, transparent: true, side: THREE.DoubleSide, depthWrite: false });
   const wings = [];
   for (const side of [1, -1]) for (const [y, z, L, ph] of [[0.72, -0.22, 0.95, 0], [0.52, -0.28, 0.72, 0.6]]) {
@@ -143,7 +201,7 @@ function makeBeerfly() {
     p.scale.x = side; p.userData = { side, ph, base: y > 0.6 ? 0.35 : -0.05 }; g.add(p); wings.push(p);
   }
   const api = {
-    g, wall, beer, foam, wings, mats: [glassM, foamM, wm],
+    g, wall, beer, foam, wings, body, mats: [glassM, foamM, wm],
     level(l) { beer.visible = l > 0.01; beer.scale.y = Math.max(0.001, 0.82 * l); beer.position.y = 0.09 + 0.82 * l / 2; foam.visible = l > 0.12; foam.position.y = 0.09 + 0.82 * l + 0.03; foam.scale.setScalar(0.4 + 0.6 * clamp((l - 0.12) / 0.5, 0, 1)); },
     wingsOut(k) { for (const p of wings) { p.visible = k > 0.01; const s = Math.max(0.001, k); p.children[0].scale.set(s * (p.userData.base > 0 ? 0.95 : 0.72), s * (p.userData.base > 0 ? 0.95 : 0.72), 1); } },
     flap(t, rate = 26, amp = 0.55) { for (const p of wings) { const a = p.userData.base + amp * Math.sin(t * rate + p.userData.ph); p.rotation.set(0, -0.45, a); } },
@@ -235,7 +293,7 @@ function show3(W, H) {
   let sd = 3; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
   for (let i = 0; i < 10; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false })); const w = 3 + rnd() * 3; s.scale.set(w, w * 0.5, 1); s.position.set(-7 + rnd() * 14, -3 + rnd() * 7, -4 - rnd() * 12); s.userData.v = 0.1 + rnd() * 0.2; sc.add(s); clouds.push(s); }
   const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: '#fff3b0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sunGlow.position.set(2.2, 4.2, -10); sunGlow.scale.setScalar(5); sc.add(sunGlow);
-  const PS = 0.78; const pilot = makeBeerfly(); pilot.g.scale.setScalar(PS); sc.add(pilot.g);
+  const PS = 0.78; const pilot = makeBeerfly(); pilot.g.scale.setScalar(PS); sc.add(pilot.g); const mug = pilot.body;
   const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), new THREE.MeshLambertMaterial({ color: '#8a5a30' })); sc.add(rope);
   const K = makeK(); sc.add(K.g); K.g.scale.setScalar(0.5);
   K.inner.position.y -= K.h / 2;               // hangs from its top
@@ -364,7 +422,7 @@ function show3(W, H) {
     }
     if (t >= 10.2) rope.visible = false;
   }
-  return { sc, cam, update, tune: L, END: 12.4 };
+  return { sc, cam, update, mug, tune: L, END: 12.4 };
 }
 
 /* ---------------- the player ---------------- */
@@ -376,6 +434,19 @@ function ensureRenderer() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   stage.prepend(renderer.domElement);
+}
+// the real mug needs what is behind it: the scene is drawn once without the mug (smaller, it only shows through glass)
+function drawFrame(show, t) {
+  const body = show.mug;
+  if (REAL && body && body.parent && body.parent.visible) {
+    const { W, H } = sizeOf(), pr = renderer.getPixelRatio();
+    if (REAL.bg.width !== Math.round(W * pr / 2)) REAL.bg.setSize(Math.round(W * pr / 2), Math.round(H * pr / 2));
+    body.visible = false; renderer.setRenderTarget(REAL.bg); renderer.render(show.sc, show.cam); renderer.setRenderTarget(null); body.visible = true;
+    const u = REAL.shared; u.uTime.value = t % 600; u.uWaveT.value = t;
+    u.uPx.value = show.cam.projectionMatrix.elements[5] * H * pr / 2 * body.parent.scale.y;
+    u.uTilt.value.set(0.35 * body.parent.rotation.z, -0.35 * body.parent.rotation.x); u.uTwirl.value = 0.6 * Math.sin(t * 1.7);
+  }
+  renderer.render(show.sc, show.cam);
 }
 function play(v) {
   ensureRenderer();
@@ -401,12 +472,12 @@ function play(v) {
     while (ti < tune.length && tune[ti][0] <= t) { const [, i, m, vol] = tune[ti++]; if (AT < 0) { if (i === 'HUSH') SND.hush(); else SND.note(i, m, vol); } }
     show.update(t);
     $('skip').style.opacity = (t > 0.6 && t < show.END - 0.6) ? 1 : 0;
-    renderer.render(show.sc, show.cam);
+    drawFrame(show, t);
     if (AT >= 0) { if (frames < 90) raf = requestAnimationFrame(frame); else window.__ready = true; return; }
     if (t >= show.END) { leave(false); return; }
     raf = requestAnimationFrame(frame);
   }
-  if (CALM) { show.update(show.END - 0.3); renderer.render(show.sc, show.cam); setTimeout(() => leave(false), 1800); return; }
+  if (CALM) { show.update(show.END - 0.3); drawFrame(show, show.END - 0.3); setTimeout(() => leave(false), 1800); return; }
   raf = requestAnimationFrame(frame);
 }
 stage.addEventListener('pointerdown', (e) => { if (running && !e.target.closest('#pick')) running.leave(true); });

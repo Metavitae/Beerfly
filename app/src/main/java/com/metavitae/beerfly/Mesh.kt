@@ -6,7 +6,7 @@ import java.nio.ByteOrder
 
 /**
  * The beerfly's body: a classic dimpled glass beer mug 1 unit tall (drawn about 17 cm) with a thick base, a rounded rim
- * and a handle with a thumb rest; its golden beer; its foam head; and its ten kinds of wings. Made by tools/mesh.js
+ * and a handle with a thumb rest; its golden beer; its foam head; and its ten kinds of wings. Made by assets/intro/mesh.js
  * (free, no outside model) into assets/mesh/ (one .bin file per part), which the app and the preview page both read.
  * Every vertex: x y z, normal x y z, and one extra number:
  * - glass: 1 = the outside (where it sweats), 0.6 = the handle, 0.2 = the underside, 0 = the inside

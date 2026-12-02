@@ -70,6 +70,8 @@ class IntroActivity : Activity() {
                 Thread { for (k in 5 downTo 0) { val v = k / 5f; synchronized(streams) { for (s in streams) pool.setVolume(s, v, v) }; try { Thread.sleep(60) } catch (_: Exception) {} } }.start()
             }
             @JavascriptInterface fun stats(json: String) { Diary.note("OPENING $json") }
+            /** the game's own beerfly shaders, so the opening's mug looks exactly like the game's */
+            @JavascriptInterface fun shader(name: String): String = try { assets.open("shaders/$name").bufferedReader().use { it.readText() } } catch (e: Exception) { "" }
             @JavascriptInterface fun done() { main.post { next() } }
         }, "Kithe")
         web = w

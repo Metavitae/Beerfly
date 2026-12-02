@@ -1,13 +1,16 @@
-// The beerfly's body, made here (free, no outside model) and saved as plain number files in assets/mesh/, read by the app
-// (Mesh.kt) and by the preview page alike. Run: node tools/mesh.js
+// The beerfly's body, made here (free, no outside model). ONE source for every place the mug appears:
+// - run with node (node app/src/main/assets/intro/mesh.js): saves plain number files in assets/mesh/ for the game (Mesh.kt)
+// - loaded in a page (the opening, the preview): builds the same mug in the page as window.BEERFLY_MESH
 // Every vertex: x y z, normal x y z, and one extra number e:
 //  glass: 1 = the outside (where it sweats), 0.6 = the handle, 0.2 = the underside, 0 = the inside and the rim's inner edge
 //  beer and foam: how much it follows the slosh (0 = still, 1 = the surface)
 //  wings: how far out from the hinge (0 = hinge, 1 = the wing's edge)
 // A mug 1 unit tall (drawn about 17 cm). Forward is -z, up is +y, the handle trails behind (+z), wings out of the sides.
 'use strict';
-const fs = require('fs'), path = require('path');
-const OUT = path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'mesh');
+(function () {
+const NODE = typeof window === 'undefined';
+const fs = NODE ? require('fs') : null, path = NODE ? require('path') : null;
+const OUT = NODE ? path.join(__dirname, '..', 'mesh') : '';
 const PI = Math.PI, TAU = 2 * PI;
 const RIM_R = 0.40, WALL = 0.04, INNER_FLOOR = -0.36, LEVEL = 0.27;
 
@@ -26,7 +29,7 @@ class B {
       for (let j = 0; j < J - 1; j++) this.quad(P[i][j], P[i2][j], P[i2][j + 1], P[i][j + 1], N[i][j], N[i2][j], N[i2][j + 1], N[i][j + 1], E[i][j], E[i2][j], E[i2][j + 1], E[i][j + 1]);
     }
   }
-  save(name) { const a = new Float32Array(this.f); fs.writeFileSync(path.join(OUT, name + '.bin'), Buffer.from(a.buffer)); console.log(name, a.length / 7, 'vertices'); }
+  save(name) { const a = new Float32Array(this.f); if (NODE) { fs.writeFileSync(path.join(OUT, name + '.bin'), Buffer.from(a.buffer)); console.log(name, a.length / 7, 'vertices'); } return a; }
 }
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -182,6 +185,11 @@ function wing(t) {
   return b;
 }
 
-fs.mkdirSync(OUT, { recursive: true });
-glass().save('glass'); beer().save('beer'); foam().save('foam');
-for (let t = 0; t < 10; t++) wing(t).save('wing' + t);
+if (NODE) {
+  fs.mkdirSync(OUT, { recursive: true });
+  glass().save('glass'); beer().save('beer'); foam().save('foam');
+  for (let t = 0; t < 10; t++) wing(t).save('wing' + t);
+} else {
+  window.BEERFLY_MESH = { glass: glass().save(), beer: beer().save(), foam: foam().save(), wing: t => wing(t).save() };
+}
+})();

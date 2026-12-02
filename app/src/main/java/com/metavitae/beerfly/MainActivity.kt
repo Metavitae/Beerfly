@@ -210,7 +210,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         Diary.note("WARNING ${total / 1000} s · app ${if (resumed) "open" else "in the background: notification sent"}")
         if (!resumed) notifyWarning()
         hud.glow = 1f; hud.poke()
-        vibrate(longArrayOf(0, 220, 120, 220, 120, 400))
+        vibrate(longArrayOf(0, 700, 250, 700, 250, 700, 250, 1200))   // the warning: 3 long buzzes and a longer one
         var lastS = -1
         fun tick() {
             val left = until - SystemClock.uptimeMillis()
@@ -218,23 +218,40 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
             val s = ((left + 999) / 1000).toInt()
             hud.warnText = say("Beerflies coming · %d", "Vienen beerflies · %d").format(s)
             // the last three seconds: one short buzz each
-            if (s != lastS && s <= 3) vibrate(longArrayOf(0, 120))
+            if (s != lastS && s <= 3) vibrate(longArrayOf(0, 350))
             lastS = s
             timer.postDelayed({ tick() }, 250)
         }
         snd.chime()
         // the chime again every 10 s
-        var k = 10_000L; while (k < total) { timer.postDelayed({ snd.chime(); vibrate(longArrayOf(0, 180)) }, k); k += 10_000L }
+        var k = 10_000L; while (k < total) { timer.postDelayed({ snd.chime(); vibrate(longArrayOf(0, 600, 200, 600)) }, k); k += 10_000L }
         tick()
+    }
+
+    /** they're out and the player is still away: a strong buzz every 4 s until he opens the app (1 minute at most) */
+    private fun nagUntilBack(n: Int) {
+        if (resumed || phase != "round" || n >= 15) return
+        timer.postDelayed({ if (!resumed && phase == "round") { vibrate(longArrayOf(0, 500, 150, 500)); nagUntilBack(n + 1) } }, 4000)
+    }
+    private fun notifyOut() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(1, android.app.Notification.Builder(this, "warn2").setSmallIcon(R.drawable.ic_note)
+            .setContentTitle(say("The beerflies are out!", "¡Ya salieron las beerflies!"))
+            .setContentText(say("Open Beerfly Lab and catch them", "Abre Beerfly Lab y atrápalas"))
+            .setContentIntent(pi).setAutoCancel(true).setCategory(android.app.Notification.CATEGORY_ALARM).build())
+        Diary.note("LAUNCH while away: 'they are out' notification + buzz every 4 s until back")
     }
 
     private fun notifyWarning() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) { Diary.note("notification not allowed"); return }
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel("warn", say("Round warnings", "Avisos de ronda"), NotificationManager.IMPORTANCE_HIGH).apply {
-            enableVibration(true); vibrationPattern = longArrayOf(0, 300, 150, 300) })
+        nm.createNotificationChannel(NotificationChannel("warn2", say("Round warnings", "Avisos de ronda"), NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(true); vibrationPattern = longArrayOf(0, 700, 250, 700, 250, 700, 250, 1200); setBypassDnd(false) })
+        runCatching { nm.deleteNotificationChannel("warn") }
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        val n = android.app.Notification.Builder(this, "warn").setSmallIcon(R.drawable.ic_note)
+        val n = android.app.Notification.Builder(this, "warn2").setSmallIcon(R.drawable.ic_note)
             .setContentTitle(say("Beerflies in ${if (warnTest) "10 seconds" else "1 minute"}!", "¡Beerflies en ${if (warnTest) "10 segundos" else "1 minuto"}!"))
             .setContentText(say("Open Beerfly Lab and get ready to catch", "Abre Beerfly Lab y prepárate para atrapar"))
             .setContentIntent(pi).setAutoCancel(true).setCategory(android.app.Notification.CATEGORY_ALARM).build()
@@ -251,7 +268,8 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private fun launch() {
         val g = gl ?: return
         phase = "round"
-        snd.launch(); vibrate(longArrayOf(0, 500))
+        snd.launch(); vibrate(longArrayOf(0, 900, 200, 900))
+        if (!resumed) { notifyOut(); nagUntilBack(0) }
         g.startRound(roundNo)
         roundStartedAt = SystemClock.uptimeMillis(); roundEndsAt = roundStartedAt + roundMin * 60_000L
         Diary.note("LAUNCH round $roundNo · $roundMin min · app ${if (resumed) "open" else "in the background"}")
@@ -408,7 +426,10 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         runCatching {
             val v = if (Build.VERSION.SDK_INT >= 31) (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
             else @Suppress("DEPRECATION") (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
-            v.vibrate(VibrationEffect.createWaveform(p, -1))
+            val e = VibrationEffect.createWaveform(p, -1)
+            // founder Dec 2: "I had the volume down and yet it was what let me know" -> buzz as an ALARM, so silent mode doesn't soften it
+            if (Build.VERSION.SDK_INT >= 33) v.vibrate(e, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM))
+            else @Suppress("DEPRECATION") v.vibrate(e, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build())
         }
     }
 }

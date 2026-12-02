@@ -150,6 +150,10 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     fun startWait() { ask = "wait" }
     fun startRound(r: Int) { roundNo = r.coerceIn(1, 10); ask = "round" }
     fun startTrophy() { ask = "trophy" }
+    /** after a rescan (founder Dec 2: leaving the app loses the room): a new round in the new room frame */
+    fun startRoundAfterScan(r: Int) { roundNo = r.coerceIn(1, 10); ask = "scanround" }
+    /** after a rescan mid-round: the beerflies not yet caught come back into the new room frame */
+    fun resumeAfterScan() { ask = "scanresume" }
     fun endRound() { ask = "over" }
     fun startShow() { ask = "show" }
     fun idle() { ask = "idle" }
@@ -286,6 +290,17 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
             }
             "wait" -> { finishZone(); flies.clear(); parts.clear(); mode = Mode.WAIT; Diary.note("waiting for the round (nothing on screen)") }
             "round" -> { newRound(); mode = Mode.ROUND }
+            "scanround" -> { finishZone(); parts.clear(); newRound(); mode = Mode.ROUND }
+            "scanresume" -> {
+                finishZone(); parts.clear(); aimId = -1; aimFill = 0f; aimState = 0
+                var back = 0
+                for (f in flies) {
+                    if (f.caught || f.st == Fly.St.GONE) { f.st = Fly.St.GONE; continue }
+                    f.st = Fly.St.HIDDEN; f.wait = 0.3f + Random.nextFloat() * 1.5f; f.fade = 0f
+                    randomPoint(f.pos); pickTarget(f); back++
+                }
+                mode = Mode.ROUND; Diary.note("ROOM found again mid-round: $back beerflies back in it")
+            }
             "over" -> {
                 for (f in flies) { if (f.st == Fly.St.HIDDEN) f.st = Fly.St.GONE; if (f.st == Fly.St.FLY || f.st == Fly.St.APPEAR || f.st == Fly.St.VANISH) { f.st = Fly.St.LEAVE; f.t = 0f } }
                 aimId = -1; aimFill = 0f; aimState = 0; mode = Mode.OVER

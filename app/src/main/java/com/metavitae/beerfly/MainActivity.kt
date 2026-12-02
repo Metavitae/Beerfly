@@ -116,8 +116,13 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         gl?.let { if (hasCam() && !it.resume()) message(say("Google AR could not start", "Google AR no pudo iniciar"), it.failed ?: "") }
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(1)
         if (phase != "setup") Diary.note("back in the app during $phase")
+        if (phase == "round" && roomLost) { timer.removeCallbacksAndMessages(null); rescan(fresh = false) }
     }
-    override fun onPause() { super.onPause(); resumed = false; gl?.pause(); if (phase != "setup") Diary.note("app left during $phase") }
+    override fun onPause() {
+        super.onPause(); resumed = false; gl?.pause()
+        if (phase != "setup") Diary.note("app left during $phase")
+        if (phase in setOf("wait", "warn", "round", "score", "show", "end", "rescan")) roomLost = true
+    }
     override fun onDestroy() { super.onDestroy(); timer.removeCallbacksAndMessages(null); gl?.close(); snd.close(); music?.release() }
 
     // ------------------------------------------------------------------ setup: two cards
@@ -186,7 +191,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     }
 
     override fun scan(areaM2: Float, walkedM: Float, floorFound: Boolean) = ui.post {
-        if (phase != "scan") return@post
+        if (phase != "scan" && phase != "rescan") return@post
         scanOk = areaM2 >= 1.5f
         bar.findViewWithTag<View>("done")?.alpha = if (scanOk) 1f else 0.45f
         sub.text = say("Play area %.1f m² · walked %.1f m · floor %s", "Área %.1f m² · caminaste %.1f m · piso %s").format(areaM2, walkedM,
@@ -230,8 +235,8 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
 
     /** they're out and the player is still away: a strong buzz every 4 s until he opens the app (1 minute at most) */
     private fun nagUntilBack(n: Int) {
-        if (resumed || phase != "round" || n >= 15) return
-        timer.postDelayed({ if (!resumed && phase == "round") { vibrate(longArrayOf(0, 500, 150, 500)); nagUntilBack(n + 1) } }, 4000)
+        if (resumed || (phase != "round" && phase != "rescan" && phase != "launching") || n >= 15) return
+        timer.postDelayed({ if (!resumed && (phase == "round" || phase == "rescan")) { vibrate(longArrayOf(0, 500, 150, 500)); nagUntilBack(n + 1) } }, 4000)
     }
     private fun notifyOut() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -262,21 +267,55 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     /** the game: rounds 1-10 (founder Dec 2: "1 and 2"); totals across the rounds */
     private var roundNo = 1; private var gameCaught = 0; private var gameOffered = 0; private var gameSecs = 0L
     private var endKind = "curtain"
+    /** founder Dec 2: leaving the app loses Google AR's map of the room -> a quick rescan before they fly again */
+    private var roomLost = false
+    private var rescanFrom = 0L
     private val wingNames = listOf("Moth", "Butterfly", "Lacewing", "Bee", "Cicada", "Mayfly", "Hummingbird", "Swallow", "Dragonfly", "Hornet-jet")
     private fun newGame() { roundNo = 1; gameCaught = 0; gameOffered = 0; gameSecs = 0L }
 
     private fun launch() {
         val g = gl ?: return
-        phase = "round"
         snd.launch(); vibrate(longArrayOf(0, 900, 200, 900))
+        Diary.note("LAUNCH round $roundNo · $roundMin min · app ${if (resumed) "open" else "in the background"}${if (roomLost) " · room lost (app was left): rescan first" else ""}")
         if (!resumed) { notifyOut(); nagUntilBack(0) }
+        if (roomLost) { phase = "launching"; rescan(fresh = true); return }
+        phase = "round"
         g.startRound(roundNo)
         roundStartedAt = SystemClock.uptimeMillis(); roundEndsAt = roundStartedAt + roundMin * 60_000L
-        Diary.note("LAUNCH round $roundNo · $roundMin min · app ${if (resumed) "open" else "in the background"}")
+        playing()
+    }
+
+    private fun playing() {
         hud.showAim = true; hud.poke()
         topBox.visibility = View.VISIBLE
         bar.removeAllViews()
         clock()
+    }
+
+    /** the quick rescan: walk the room again; [fresh] = a new round starts after it, else the round goes on (its clock waits) */
+    private fun rescan(fresh: Boolean) {
+        val g = gl ?: return
+        phase = "rescan"; scanOk = false; rescanFrom = SystemClock.uptimeMillis()
+        hud.showAim = false; hud.glow = 0f; hud.warnText = ""; card.visibility = View.GONE
+        topBox.visibility = View.VISIBLE; bar.removeAllViews()
+        g.startScan()
+        Diary.note("RESCAN started (${if (fresh) "before round $roundNo" else "mid-round $roundNo, clock stopped"})")
+        message(say("Find the room again", "Vuelve a encontrar el cuarto"),
+            say("You left the app, so the phone lost the room", "Saliste de la app y el teléfono perdió el cuarto"),
+            say("Walk all over it again, pointing at the floor. They come out when you tap.", "Camínalo todo otra vez apuntando al piso. Salen cuando toques."))
+        bar.addView(btn(say("This is the room", "Este es el cuarto"), primary = true) {
+            if (!scanOk) { sub.text = say("Walk a little more first (at least 1.5 m²)", "Camina un poco más primero (al menos 1.5 m²)"); return@btn }
+            roomLost = false
+            val took = SystemClock.uptimeMillis() - rescanFrom
+            Diary.note("RESCAN done in %.0f s".format(took / 1000f))
+            phase = "round"
+            if (fresh) {
+                g.startRoundAfterScan(roundNo)
+                roundStartedAt = SystemClock.uptimeMillis(); roundEndsAt = roundStartedAt + roundMin * 60_000L
+                snd.launch(); vibrate(longArrayOf(0, 500))
+            } else { g.resumeAfterScan(); roundEndsAt += took; roundStartedAt += took }
+            playing()
+        }.apply { tag = "done"; alpha = 0.45f }, wide(0, 0))
     }
 
     private fun clock() {

@@ -6,7 +6,11 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.os.SystemClock
+import android.graphics.Bitmap
 import com.google.ar.core.Anchor
+import com.google.ar.core.AugmentedImage
+import com.google.ar.core.AugmentedImageDatabase
+import com.google.ar.core.exceptions.ImageInsufficientQualityException
 import com.google.ar.core.Config
 import com.google.ar.core.Coordinates2d
 import com.google.ar.core.Frame
@@ -71,6 +75,8 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         fun caught(count: Int, total: Int, x: Float, y: Float)
         fun showLine()
         fun showDone()
+        /** the picture marker: "bad" (not enough detail), "learning", "learned", "found" (room put back) */
+        fun marker(state: String)
     }
     enum class Mode { IDLE, SCAN, WAIT, ROUND, OVER, SHOW }
 
@@ -154,6 +160,20 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     fun startRoundAfterScan(r: Int) { roundNo = r.coerceIn(1, 10); ask = "scanround" }
     /** after a rescan mid-round: the beerflies not yet caught come back into the new room frame */
     fun resumeAfterScan() { ask = "scanresume" }
+
+    // ---- the PICTURE MARKER (founder Dec 2: "find a way to keep the memory of the place" -> "Build the photo marker version")
+    // A flat, detailed picture already in the room (poster, painting, rug) is photographed once after the scan.
+    // Google AR learns it; when the app is reopened (Google AR's map of the room is lost), seeing the picture puts the room back.
+    /** where the room's pin sits, seen from the picture (null = no picture learned) */
+    @Volatile var markerRel: Pose? = null; private set
+    val hasMarker get() = markerRel != null
+    /** true while waiting to see the picture again; the beerflies are hidden meanwhile */
+    @Volatile var relocating = false; private set
+    private var learning = false; private var seenFrames = 0
+    fun markPicture() { ask = "mark" }
+    fun relocate() { seenFrames = 0; relocating = true }
+    fun cancelRelocate() { relocating = false }
+    fun forgetMarker() { markerRel = null; learning = false; relocating = false }
     fun endRound() { ask = "over" }
     fun startShow() { ask = "show" }
     fun idle() { ask = "idle" }
@@ -260,7 +280,8 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
 
             // founder Dec 2 (0.2.2 rescan never started): a scan asked for while the phone is still finding its bearings
             // (right after coming back to the app) waits until tracking is back, instead of failing and being lost
-            ask?.let { r -> if (r != "scan" || ok) { ask = null; handle(r, cam.pose) } }
+            ask?.let { r -> if ((r != "scan" && r != "mark") || ok) { ask = null; if (r == "mark") markNow(s, frame) else handle(r, cam.pose) } }
+            if (ok && (learning || relocating)) markerStep(s, frame)
             val ap = anchor?.pose
             if (ap != null) {
                 anchorPose = ap; ap.toMatrix(anchorM, 0)
@@ -271,13 +292,69 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
             }
             when (mode) {
                 Mode.SCAN -> if (ok && ap != null) { scanStep(s); drawScan() }
-                Mode.ROUND, Mode.OVER -> if (ap != null) { roundStep(dt); aimStep(dt); drawFlies(cam.pose, haveDepth); drawPoints(dt) }
+                Mode.ROUND, Mode.OVER -> if (ap != null && !relocating) { roundStep(dt); aimStep(dt); drawFlies(cam.pose, haveDepth); drawPoints(dt) }
                 Mode.SHOW -> if (ap != null) { showStep(dt); drawFlies(cam.pose, haveDepth); drawPoints(dt) }
                 else -> { aimFill = 0f; aimState = 0 }
             }
             buzzStep()
         } catch (e: Exception) {
             Diary.note("frame error: ${e.javaClass.simpleName} ${e.message}")
+        }
+    }
+
+    /** photograph the middle of the camera picture and teach it to Google AR */
+    private fun markNow(s: Session, frame: Frame) {
+        val img = try { frame.acquireCameraImage() } catch (e: Exception) { Diary.note("marker: no camera image (${e.javaClass.simpleName})"); ui.marker("bad"); return }
+        val bmp: Bitmap
+        try {
+            val w0 = img.width; val h0 = img.height
+            val side = (min(w0, h0) * 0.75f).toInt(); val x0 = (w0 - side) / 2; val y0 = (h0 - side) / 2
+            val pl = img.planes[0]; val buf = pl.buffer; val rs = pl.rowStride; val ps = pl.pixelStride
+            val px = IntArray(side * side)
+            for (y in 0 until side) for (x in 0 until side) {
+                val v = buf.get((y0 + y) * rs + (x0 + x) * ps).toInt() and 0xFF
+                px[y * side + x] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+            }
+            bmp = Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888)
+        } finally { img.close() }
+        try {
+            val db = AugmentedImageDatabase(s)
+            db.addImage("marker", bmp)
+            val c = s.config; c.augmentedImageDatabase = db; s.configure(c)
+            markerRel = null; learning = true; seenFrames = 0
+            Diary.note("MARKER photographed (${bmp.width} px), learning it")
+            ui.marker("learning")
+        } catch (e: ImageInsufficientQualityException) {
+            Diary.note("MARKER refused: not enough detail"); ui.marker("bad")
+        } catch (e: Exception) {
+            Diary.note("MARKER failed: ${e.javaClass.simpleName} ${e.message}"); ui.marker("bad")
+        }
+    }
+
+    /** learning: once the picture is seen steadily, remember where the room's pin is from it.
+     *  relocating: once it is seen steadily again (after coming back), put the room's pin back from it. */
+    private fun markerStep(s: Session, frame: Frame) {
+        val im = frame.getUpdatedTrackables(AugmentedImage::class.java).firstOrNull {
+            it.trackingState == TrackingState.TRACKING && it.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING
+        }
+        if (im == null) { seenFrames = 0; return }
+        if (++seenFrames < 12) return
+        val p = im.centerPose
+        if (learning) {
+            val ap = anchor?.pose ?: return
+            markerRel = p.inverse().compose(ap); learning = false
+            Diary.note("MARKER learned · %.2f m wide · %.1f m from the room's pin".format(im.extentX, hyp(markerRel!!.tx(), markerRel!!.tz())))
+            ui.marker("learned")
+        } else if (relocating) {
+            val rel = markerRel ?: return
+            val np = p.compose(rel)
+            // keep the room upright: only its turn (yaw) comes from the picture
+            val xa = np.xAxis; val yaw = atan2(-xa[2], xa[0])
+            val up = Pose(np.translation, floatArrayOf(0f, sin(yaw / 2f), 0f, cos(yaw / 2f)))
+            anchor?.detach(); anchor = s.createAnchor(up)
+            relocating = false
+            Diary.note("MARKER seen: room put back")
+            ui.marker("found")
         }
     }
 

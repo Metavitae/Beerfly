@@ -116,12 +116,12 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         gl?.let { if (hasCam() && !it.resume()) message(say("Google AR could not start", "Google AR no pudo iniciar"), it.failed ?: "") }
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(1)
         if (phase != "setup") Diary.note("back in the app during $phase")
-        if (phase == "round" && roomLost) { timer.removeCallbacksAndMessages(null); rescan(fresh = false) }
+        if (phase == "round" && roomLost) { timer.removeCallbacksAndMessages(null); recover(fresh = false) }
     }
     override fun onPause() {
         super.onPause(); resumed = false; gl?.pause()
         if (phase != "setup") Diary.note("app left during $phase")
-        if (phase in setOf("wait", "warn", "round", "score", "show", "end", "rescan")) roomLost = true
+        if (phase in setOf("wait", "warn", "round", "score", "show", "end", "rescan", "find")) roomLost = true
     }
     override fun onDestroy() { super.onDestroy(); timer.removeCallbacksAndMessages(null); gl?.close(); snd.close(); music?.release() }
 
@@ -180,12 +180,13 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private fun scanPhase() {
         val g = gl ?: return
         phase = "scan"; card.visibility = View.GONE; topBox.visibility = View.VISIBLE; bar.removeAllViews(); scanOk = false
+        g.forgetMarker()
         g.startScan()
         message(say("Step 1 of 2 · scan", "Paso 1 de 2 · escanear"), say("Walk all over the room you'll play in", "Camina por todo el cuarto donde vas a jugar"),
             say("They only fly where you walk (doorways don't count). Point the phone at the floor.", "Solo vuelan donde caminas (las puertas no cuentan). Apunta el teléfono al piso."))
         bar.addView(btn(say("This is the room", "Este es el cuarto"), primary = true) {
             if (!scanOk) { sub.text = say("Walk a little more first (at least 1.5 m²)", "Camina un poco más primero (al menos 1.5 m²)"); return@btn }
-            Diary.note("scan done by the player"); waitPhase()
+            Diary.note("scan done by the player"); markerPhase()
         }.apply { tag = "done"; alpha = 0.45f }, wide(0, 0))
         bar.addView(btn(say("Back", "Atrás"), quiet = true) { gl?.idle(); newGame(); setupCard(2) }, wide(8, 0))
     }
@@ -235,8 +236,8 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
 
     /** they're out and the player is still away: a strong buzz every 4 s until he opens the app (1 minute at most) */
     private fun nagUntilBack(n: Int) {
-        if (resumed || (phase != "round" && phase != "rescan" && phase != "launching") || n >= 15) return
-        timer.postDelayed({ if (!resumed && (phase == "round" || phase == "rescan")) { vibrate(longArrayOf(0, 500, 150, 500)); nagUntilBack(n + 1) } }, 4000)
+        if (resumed || (phase != "round" && phase != "rescan" && phase != "find" && phase != "launching") || n >= 15) return
+        timer.postDelayed({ if (!resumed && (phase == "round" || phase == "rescan" || phase == "find")) { vibrate(longArrayOf(0, 500, 150, 500)); nagUntilBack(n + 1) } }, 4000)
     }
     private fun notifyOut() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -278,7 +279,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         snd.launch(); vibrate(longArrayOf(0, 900, 200, 900))
         Diary.note("LAUNCH round $roundNo · $roundMin min · app ${if (resumed) "open" else "in the background"}${if (roomLost) " · room lost (app was left): rescan first" else ""}")
         if (!resumed) { notifyOut(); nagUntilBack(0) }
-        if (roomLost) { phase = "launching"; rescan(fresh = true); return }
+        if (roomLost) { phase = "launching"; recover(fresh = true); return }
         phase = "round"
         g.startRound(roundNo)
         roundStartedAt = SystemClock.uptimeMillis(); roundEndsAt = roundStartedAt + roundMin * 60_000L
@@ -290,6 +291,67 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         topBox.visibility = View.VISIBLE
         bar.removeAllViews()
         clock()
+    }
+
+    // ------------------------------------------------------------------ the picture marker (founder Dec 2: "Build the photo marker version")
+    private fun markerPhase() {
+        val g = gl ?: return
+        phase = "marker"; bar.removeAllViews(); hud.showFrame = true; hud.poke()
+        message(say("Step 2 of 2 · your picture", "Paso 2 de 2 · tu imagen"), say("Point at a flat picture with lots of detail", "Apunta a una imagen plana con mucho detalle"),
+            say("A poster, a painting, a rug. Fill the square with it. When you come back to the app, one look at it puts the room back.",
+                "Un póster, un cuadro, un tapete. Llena el cuadro con él. Cuando vuelvas a la app, una mirada regresa el cuarto."))
+        bar.addView(btn(say("Remember this picture", "Recordar esta imagen"), primary = true) {
+            sub.text = say("Hold still on it…", "Quédate quieto sobre ella…"); g.markPicture()
+        }, wide(0, 0))
+        bar.addView(btn(say("Skip (walk the room again each time)", "Saltar (caminar el cuarto cada vez)"), quiet = true) {
+            Diary.note("MARKER skipped"); g.forgetMarker(); hud.showFrame = false; waitPhase()
+        }, wide(8, 0))
+    }
+
+    override fun marker(state: String) = ui.post {
+        when (state) {
+            "bad" -> if (phase == "marker") sub.text = say("Not enough detail. Try a busier picture, closer, without glare.", "No tiene suficiente detalle. Prueba otra más llena, más cerca, sin reflejos.")
+            "learning" -> if (phase == "marker") sub.text = say("Hold still on it…", "Quédate quieto sobre ella…")
+            "learned" -> if (phase == "marker") {
+                hud.showFrame = false; vibrate(longArrayOf(0, 80, 60, 80))
+                sub.text = say("Remembered ✓", "Recordada ✓")
+                timer.postDelayed({ if (phase == "marker") waitPhase() }, 1000)
+            }
+            "found" -> if (phase == "find") roomFound()
+        }
+    }.let { }
+
+    private var findFresh = true; private var findFrom = 0L
+    /** the app was left: with a picture, one look puts the room back; without one, the walk */
+    private fun recover(fresh: Boolean) { if (gl?.hasMarker == true) findPicture(fresh) else rescan(fresh) }
+
+    private fun findPicture(fresh: Boolean) {
+        val g = gl ?: return
+        phase = "find"; findFresh = fresh; findFrom = SystemClock.uptimeMillis()
+        hud.showAim = false; hud.glow = 0f; hud.warnText = ""; hud.showFrame = true; hud.poke(); card.visibility = View.GONE
+        topBox.visibility = View.VISIBLE; bar.removeAllViews()
+        g.relocate()
+        Diary.note("FIND the picture (${if (fresh) "before round $roundNo" else "mid-round $roundNo, clock stopped"})")
+        message(say("Back in the room?", "¿De vuelta en el cuarto?"), say("Look at your picture", "Mira tu imagen"),
+            say("The beerflies come back as soon as the phone sees it.", "Las beerflies vuelven en cuanto el teléfono la vea."))
+        bar.addView(btn(say("Can't find it? Walk the room instead", "¿No la encuentras? Camina el cuarto"), quiet = true) {
+            Diary.note("FIND gave up after %.0f s: walking instead".format((SystemClock.uptimeMillis() - findFrom) / 1000f))
+            g.cancelRelocate(); hud.showFrame = false; rescan(fresh)
+        }, wide(0, 0))
+    }
+
+    private fun roomFound() {
+        val g = gl ?: return
+        hud.showFrame = false; roomLost = false
+        val took = SystemClock.uptimeMillis() - findFrom
+        Diary.note("ROOM back from the picture in %.1f s".format(took / 1000f))
+        phase = "round"
+        if (findFresh) {
+            g.startRound(roundNo)
+            roundStartedAt = SystemClock.uptimeMillis(); roundEndsAt = roundStartedAt + roundMin * 60_000L
+            snd.launch(); vibrate(longArrayOf(0, 500))
+        } else { roundEndsAt += took; roundStartedAt += took }
+        playing()
     }
 
     /** the quick rescan: walk the room again; [fresh] = a new round starts after it, else the round goes on (its clock waits) */

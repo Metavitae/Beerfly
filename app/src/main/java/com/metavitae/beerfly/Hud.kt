@@ -25,6 +25,8 @@ import kotlin.random.Random
 class Hud(c: Context) : View(c) {
     var gl: FlyGL? = null
     var showAim = false
+    /** the square to fill with the marker picture (75% of the width: what the photo takes) */
+    var showFrame = false
     /** 0 = off; > 0 = the warning glow is on (pulsing) */
     var glow = 0f
     var warnText = ""
@@ -91,6 +93,14 @@ class Hud(c: Context) : View(c) {
                 cv.drawArc(box, -90f, 360f * fill.coerceAtMost(1f), false, ring)
             }
             if (st == 2) cv.drawText(if (resources.configuration.locales[0].language == "es") "Acércate" else "Get closer", cx, cy + r + 34f * dp, small)
+        }
+        // the picture square: four golden corners
+        if (showFrame) {
+            val half = 0.375f * w; val cx = w / 2f; val cy = h / 2f; val k = half * 0.28f
+            for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
+                val x = cx + sx * half; val y = cy + sy * half
+                cv.drawLine(x, y, x - sx * k, y, ring); cv.drawLine(x, y, x, y - sy * k, ring)
+            }
         }
         // the foam burst
         if (blobs.isNotEmpty()) {

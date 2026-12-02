@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- notification icon: a mug with wings, one colour -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M8,8 L16,8 L15.4,20 Q12,21.4 8.6,20 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M8,9 C4,4 1,6 2,9 C3,11.5 6,11.5 8,10.5 Z M16,9 C20,4 23,6 22,9 C21,11.5 18,11.5 16,10.5 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.4" android:pathData="M15.8,11 C18.5,11 18.5,16 15.6,16" />
+</vector>

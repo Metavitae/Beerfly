@@ -1,0 +1,52 @@
+name: Android build
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The beerfly's drawing code must build on phones (OpenGL ES 2.0): checked here, before any APK is made.
+      # Each part's code is checked with the shared top part (common.glsl) in front of it, as the app loads it.
+      - name: Shader checks
+        run: |
+          sudo apt-get install -y -qq glslang-tools >/dev/null
+          S=app/src/main/assets/shaders; mkdir -p /tmp/sh
+          glslangValidator -S vert $S/fly.vert
+          glslangValidator -S vert $S/pts.vert
+          glslangValidator -S frag $S/pts.frag
+          for f in beer foam glass wing; do cat $S/common.glsl $S/$f.frag > /tmp/sh/$f.frag; glslangValidator -S frag /tmp/sh/$f.frag; done
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      # A GitHub Release per build (the account's artifact storage is shared by all projects).
+      - name: Publish APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep versionName app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          cp app/build/outputs/apk/debug/app-debug.apk BeerflyLab-$V-b${{ github.run_number }}.apk
+          gh release create "b${{ github.run_number }}" BeerflyLab-$V-b${{ github.run_number }}.apk \
+            --prerelease --title "Beerfly Lab $V build ${{ github.run_number }}" \
+            --notes "Test build (test-only signing key). Commit ${{ github.sha }}."

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- placeholder icon until the founder picks a logo: a golden mug with two wings -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- wings -->
+    <path android:fillColor="#B3E8F4FF" android:strokeColor="#FFFFFF" android:strokeWidth="1"
+        android:pathData="M40,46 C26,30 14,34 18,46 C21,55 32,56 40,52 Z" />
+    <path android:fillColor="#B3E8F4FF" android:strokeColor="#FFFFFF" android:strokeWidth="1"
+        android:pathData="M68,46 C82,30 94,34 90,46 C87,55 76,56 68,52 Z" />
+    <!-- handle -->
+    <path android:strokeColor="#E8D9B0" android:strokeWidth="5" android:fillColor="#00000000"
+        android:pathData="M66,52 C78,52 78,72 66,72" />
+    <!-- beer -->
+    <path android:fillColor="#F2A81D" android:pathData="M42,48 L66,48 L64,78 Q54,82 44,78 Z" />
+    <path android:fillColor="#FFD35A" android:pathData="M45,52 L49,52 L48,76 L46,75 Z" />
+    <!-- foam -->
+    <path android:fillColor="#FFF8E8"
+        android:pathData="M39,49 C38,42 44,39 48,42 C50,37 58,37 60,42 C64,39 70,42 69,49 Q54,53 39,49 Z" />
+    <!-- glass edge -->
+    <path android:strokeColor="#E8D9B0" android:strokeWidth="1.6" android:fillColor="#00000000"
+        android:pathData="M41,46 L43,79 Q54,84 65,79 L67,46" />
+</vector>

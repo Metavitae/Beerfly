@@ -176,8 +176,8 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         val g = gl ?: return
         phase = "scan"; card.visibility = View.GONE; topBox.visibility = View.VISIBLE; bar.removeAllViews(); scanOk = false
         g.startScan()
-        message(say("Step 1 of 2 · scan", "Paso 1 de 2 · escanear"), say("Walk around the play area", "Camina por el área de juego"),
-            say("Point the phone at the floor as you go. Golden dots mark the edge.", "Apunta el teléfono al piso mientras caminas. Los puntos dorados marcan la orilla."))
+        message(say("Step 1 of 2 · scan", "Paso 1 de 2 · escanear"), say("Walk all over the room you'll play in", "Camina por todo el cuarto donde vas a jugar"),
+            say("They only fly where you walk (doorways don't count). Point the phone at the floor.", "Solo vuelan donde caminas (las puertas no cuentan). Apunta el teléfono al piso."))
         bar.addView(btn(say("This is the room", "Este es el cuarto"), primary = true) {
             if (!scanOk) { sub.text = say("Walk a little more first (at least 1.5 m²)", "Camina un poco más primero (al menos 1.5 m²)"); return@btn }
             Diary.note("scan done by the player"); waitPhase()

@@ -52,6 +52,7 @@ class Fly(val id: Int, val pers: Pers, val speed: Float, val agility: Float, val
     var shyFleeT = 0f
     var dodged = false
     var caught = false
+    var outS = 0f                     // seconds spent outside the play area (should stay near 0)
     var cameAt = 0f                   // round time it first showed up
     var aimSecs = 0f; var misses = 0; var dodges = 0
     val catchAt = FloatArray(3)
@@ -80,6 +81,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         const val FILL_S = 0.6f           // round 1: about 0.6 s to fill the ring
         const val DRAIN_PER_S = 0.35f     // slipping out drains it slowly
         const val WAIST = 1.0f            // never below 1 m above the floor
+        const val REACH_M = 1.0f          // the play area = where you walked, and 1 m around it
     }
 
     val view: GLSurfaceView = GLSurfaceView(a).apply {
@@ -109,6 +111,8 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     private var hull: List<FloatArray> = emptyList()    // the play area's outline
     private var zone: List<FloatArray> = emptyList()    // the outline pulled in a little: where they fly
     private var walked = 0f
+    /** where the player walked during the scan: the beerflies stay within REACH_M of it (any room shape, nothing through doorways) */
+    private var walkedZone: List<FloatArray> = emptyList()
     private var bandLo = 0f; private var bandHi = 0f
     val areaM2 get() = area(hull)
 
@@ -335,7 +339,8 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                 val x = poly.get(); val z = poly.get()
                 val wp = cp.transformPoint(floatArrayOf(x, 0f, z)); val l = inv.transformPoint(wp)
                 val key = (Math.floor(l[0] / 0.2).toLong() shl 32) xor (Math.floor(l[2] / 0.2).toLong() and 0xffffffffL)
-                if (floorPts.size < 3000) floorPts[key] = floatArrayOf(l[0], l[2])
+                // founder test b1: floor seen through a doorway made the next room part of the play area -> only floor within REACH of where he walked
+                if (floorPts.size < 3000 && nearPath(l[0], l[2], REACH_M)) floorPts[key] = floatArrayOf(l[0], l[2])
             }
         }
         hull = convexHull(path + floorPts.values)
@@ -347,15 +352,16 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     private fun finishZone() {
         if (floorY.isNaN()) floorY = eyeL[1] - 1.35f
         val cx = hull.map { it[0] }.average().toFloat(); val cz = hull.map { it[1] }.average().toFloat()
+        walkedZone = path.toList()
         zone = hull.map { p -> val dx = p[0] - cx; val dz = p[1] - cz; val d = hyp(dx, dz); val k = if (d < 1e-3f) 0f else min(0.25f, d * 0.15f) / d
             floatArrayOf(p[0] - dx * k, p[1] - dz * k) }
         if (zone.size < 3) zone = listOf(floatArrayOf(eyeL[0] - 1f, eyeL[2] - 1f), floatArrayOf(eyeL[0] + 1f, eyeL[2] - 1f), floatArrayOf(eyeL[0] + 1f, eyeL[2] + 1f), floatArrayOf(eyeL[0] - 1f, eyeL[2] + 1f))
         bandLo = floorY + WAIST
         bandHi = max(bandLo + 0.5f, min(floorY + 2.1f, if (ceilY.isNaN()) 99f else ceilY - 0.25f))
         val xs = zone.map { it[0] }; val zs = zone.map { it[1] }
-        Diary.note("ROOM play area %.1f m² (%.1f x %.1f m) · walked %.1f m · floor %s · ceiling %s · they fly %.2f-%.2f m above the floor · %d floor points".format(
+        Diary.note("ROOM play area %.1f m² (%.1f x %.1f m) · walked %.1f m · floor %s · ceiling %s · they fly %.2f-%.2f m above the floor · %d floor points · %d walked points".format(
             area(hull), xs.max() - xs.min(), zs.max() - zs.min(), walked, if (floorPts.isEmpty()) "guessed (none seen)" else "seen",
-            if (ceilY.isNaN()) "not seen" else "%.2f m up".format(ceilY - floorY), bandLo - floorY, bandHi - floorY, floorPts.size))
+            if (ceilY.isNaN()) "not seen" else "%.2f m up".format(ceilY - floorY), bandLo - floorY, bandHi - floorY, floorPts.size, walkedZone.size))
     }
 
     // ------------------------------------------------------------------ the round
@@ -365,11 +371,14 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         for (i in 0 until COUNT) {
             // round 1 = the slowest beerflies (0.5-0.9 m/s); the fastest third dodge the aim past half
             val sp = 0.5f + 0.4f * Random.nextFloat()
-            val f = Fly(i + 1, ps[i % ps.size], sp, 1.4f + 1.2f * Random.nextFloat(), sp > 0.77f)
+            val f = Fly(i + 1, ps[i % ps.size], sp, 1.4f + 1.2f * Random.nextFloat(), false)
             f.st = Fly.St.HIDDEN; f.wait = 0.2f + i * 0.35f + Random.nextFloat() * 0.3f
             randomPoint(f.pos); pickTarget(f)
             flies.add(f)
         }
+        // founder test b1: no fast ones by chance, 0 dodges -> the fastest 3 of every 10 always dodge
+        val fastIds = flies.sortedByDescending { it.speed }.take(max(1, flies.size * 3 / 10)).map { it.id }.toSet()
+        flies.replaceAll { f -> if (f.id in fastIds) Fly(f.id, f.pers, f.speed, f.agility, true).also { n -> f.pos.copyInto(n.pos); f.tgt.copyInto(n.tgt); n.wait = f.wait } else f }
         Diary.note("ROUND started · ${flies.size} beerflies: " + flies.joinToString { "#${it.id} ${it.pers.en}${if (it.fast) " (fast)" else ""} %.2f m/s".format(it.speed) })
         Diary.battery("round start")
     }
@@ -513,9 +522,10 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         if (f.pos[1] < bandLo) { f.pos[1] = bandLo; if (f.vel[1] < 0f) f.vel[1] *= -0.3f }
         if (f.pos[1] > bandHi) { f.pos[1] = bandHi; if (f.vel[1] > 0f) f.vel[1] *= -0.3f }
         if (!inside(f.pos[0], f.pos[2])) {
-            val c = centre(); val dx = c[0] - f.pos[0]; val dz = c[1] - f.pos[2]; val d = hyp(dx, dz).coerceAtLeast(1e-3f)
+            val c = nearestWalked(f.pos[0], f.pos[2]) ?: centre(); val dx = c[0] - f.pos[0]; val dz = c[1] - f.pos[2]; val d = hyp(dx, dz).coerceAtLeast(1e-3f)
             f.vel[0] += dx / d * 0.08f; f.vel[2] += dz / d * 0.08f
             if (!inside(f.pos[0] + dx / d * 0.02f, f.pos[2] + dz / d * 0.02f)) { f.pos[0] += dx / d * 0.03f; f.pos[2] += dz / d * 0.03f }
+            if (f.st == Fly.St.FLY) { f.outS += 1f / 60f; f.tgtT = 0f }
         }
     }
 
@@ -624,7 +634,9 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
             val d = hyp(sx - w / 2f, sy - h / 2f)
             val rPx = SIZE * 0.7f / c[3] * focal
             if (d > max(aimR, rPx * 1.1f)) continue
-            if (d < bestD) { bestD = d; best = f; bestFar = dist(f.pos, eyeL) > RANGE_M }
+            // founder test b1 (29 resets): the one you are already filling keeps the ring while it stays in the circle
+            val score = if (f.id == aimId) d - aimR else d
+            if (score < bestD) { bestD = score; best = f; bestFar = dist(f.pos, eyeL) > RANGE_M }
         }
         val b = best
         val prevFill = aimFill
@@ -734,6 +746,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
 
     private fun roundReport() {
         val got = flies.count { it.caught || it.st == Fly.St.SALUTE || it.st == Fly.St.DIVE }
+        Diary.note("play area: beerflies spent %.1f s outside it in total (0 = they stayed in the room)".format(flies.sumOf { it.outS.toDouble() }))
         Diary.note("ROUND over at %.1f s · caught %d of %d · misses %d · dodges %d".format(roundT, got, flies.size, misses, dodges))
         for (p in Pers.values()) {
             val fl = flies.filter { it.pers == p }
@@ -952,13 +965,20 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         val xs = zone.map { it[0] }; val zs = zone.map { it[1] }
         if (xs.isEmpty()) { out[0] = eyeL[0]; out[1] = eyeL[1]; out[2] = eyeL[2]; return }
         repeat(40) {
-            val x = xs.min() + Random.nextFloat() * (xs.max() - xs.min()); val z = zs.min() + Random.nextFloat() * (zs.max() - zs.min())
+            val wp = walkedZone.randomOrNull()
+            val x = if (wp != null) wp[0] + (Random.nextFloat() * 2f - 1f) * REACH_M else xs.min() + Random.nextFloat() * (xs.max() - xs.min())
+            val z = if (wp != null) wp[1] + (Random.nextFloat() * 2f - 1f) * REACH_M else zs.min() + Random.nextFloat() * (zs.max() - zs.min())
             if (inside(x, z)) { out[0] = x; out[2] = z; out[1] = bandLo + Random.nextFloat() * (bandHi - bandLo); return }
         }
         val c = centre(); out[0] = c[0]; out[2] = c[1]; out[1] = (bandLo + bandHi) / 2f
     }
+    private fun near(pts: List<FloatArray>, x: Float, z: Float, r: Float) = pts.any { hyp(it[0] - x, it[1] - z) <= r }
+    private fun nearPath(x: Float, z: Float, r: Float) = path.isEmpty() || near(path, x, z, r)
+    /** the nearest place the player walked (to steer a stray one back) */
+    private fun nearestWalked(x: Float, z: Float): FloatArray? = walkedZone.minByOrNull { hyp(it[0] - x, it[1] - z) }
     private fun centre() = floatArrayOf(zone.map { it[0] }.average().toFloat(), zone.map { it[1] }.average().toFloat())
     private fun inside(x: Float, z: Float): Boolean {
+        if (walkedZone.isNotEmpty() && !near(walkedZone, x, z, REACH_M)) return false
         if (zone.size < 3) return true
         for (i in zone.indices) {
             val a0 = zone[i]; val a1 = zone[(i + 1) % zone.size]

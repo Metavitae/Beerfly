@@ -82,7 +82,7 @@ class Sound {
     private fun soft(x: Float) = if (abs(x) < 0.6f) x else (if (x > 0) 1f else -1f) * (0.6f + 0.4f * kotlin.math.tanh((abs(x) - 0.6f) / 0.4f))
 
     fun close() { running = false }
-    private fun play(d: FloatArray, pan: Float = 0f, gain: Float = 1f) { if (shots.size < 12) shots.add(Shot(d, pan.coerceIn(-1f, 1f), gain)) }
+    private fun play(d: FloatArray, pan: Float = 0f, gain: Float = 1f) { if (shots.size < 24) shots.add(Shot(d, pan.coerceIn(-1f, 1f), gain)) }
 
     // ------------------------------------------------------------------ one-shots
     /** glass against glass (inharmonic bell partials), then the foam's fizz */
@@ -152,6 +152,44 @@ class Sound {
         }
         play(d, pan, gain)
     }
+
+    // ------------------------------------------------------------------ fireworks (made in code, like every other effect here)
+    /** a rocket going up: a rising whistle over a soft hiss */
+    private val whistle: FloatArray by lazy {
+        val n = (sr * 0.65).toInt(); val d = FloatArray(n); var ph = 0.0; var lp = 0f
+        for (i in 0 until n) {
+            val k = i.toFloat() / n
+            ph += (1100 + 1700 * k + 40 * sin(2 * PI * 17 * k)) / sr
+            lp += (Random.nextFloat() * 2 - 1 - lp) * 0.3f
+            d[i] = (sin(2 * PI * ph).toFloat() * 0.22f + lp * 0.18f) * (if (k < 0.1f) k / 0.1f else 1f) * (1 - k * 0.6f)
+        }
+        d
+    }
+    /** the burst: a deep thump, a noisy blast, then a little crackle as it rains down (two sizes) */
+    private val booms: Array<FloatArray> by lazy { Array(2) { big ->
+        val len = if (big == 1) 2.2f else 1.5f
+        val n = (sr * len).toInt(); val d = FloatArray(n); var lp = 0f; var lp2 = 0f
+        for (i in 0 until n) {
+            val t = i.toFloat() / sr
+            val cut = 0.02f + 0.5f * exp(-t * 9f)
+            lp += (Random.nextFloat() * 2 - 1 - lp) * cut
+            lp2 += (lp - lp2) * 0.25f
+            var s = lp2 * 2.2f * exp(-t * (if (big == 1) 2.6f else 3.6f))
+            s += sin(2 * PI * (52 + 30 * exp(-t * 8)) * t).toFloat() * 0.75f * exp(-t * 5f)
+            if (t > 0.25f && Random.nextFloat() < 0.004f * exp(-(t - 0.25f) * 1.5f) * (if (big == 1) 2f else 1f)) s += (Random.nextFloat() - 0.5f) * 1.2f
+            d[i] = s * (if (t < 0.003f) t / 0.003f else 1f)
+        }
+        d
+    } }
+    /** a burst of crackles (the white crackling stars) */
+    private val crack: FloatArray by lazy {
+        val n = (sr * 0.9).toInt(); val d = FloatArray(n)
+        repeat(60) { val at = (Random.nextFloat() * Random.nextFloat() * (n - 300)).toInt(); val a = 0.4f + 0.6f * Random.nextFloat(); for (j in 0 until 120) d[at + j] += (Random.nextFloat() - 0.5f) * a * (1 - j / 120f) }
+        d
+    }
+    fun fwLaunch(pan: Float, gain: Float) = play(whistle, pan, gain * 0.55f)
+    fun fwBoom(pan: Float, gain: Float, big: Boolean) = play(booms[if (big) 1 else 0], pan, gain * (if (big) 1f else 0.8f))
+    fun fwCrackle(pan: Float, gain: Float) = play(crack, pan, gain * 0.6f)
 
     // ------------------------------------------------------------------ Frothish: the beerflies' own babble
     enum class Mood { TEASE, HAPPY, SCARED, BYE }

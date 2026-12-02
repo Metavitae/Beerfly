@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         roundMin = prefs.getInt("roundMin", 3); warnTest = prefs.getBoolean("warnTest", false); surprise = prefs.getBoolean("surprise", false)
         build()
-        music = runCatching { Music(this) }.getOrNull()
+        music = runCatching { Music(this).also { it.warmUp() } }.getOrNull()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (phase == "setup") { finish(); return }
@@ -132,7 +132,10 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         card.removeAllViews(); card.visibility = View.VISIBLE
         when (n) {
             1 -> {
-                card.addView(text("Beerfly Lab", 34f, true).apply { setTextColor(GOLD) })
+                // the approved logo (Chat 2026-12-02: "where the Lab shows its title, show the full logo")
+                val logo = runCatching { assets.open("intro/logo.png").use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }) } }.getOrNull()
+                if (logo != null) card.addView(android.widget.ImageView(this).apply { setImageBitmap(logo); adjustViewBounds = true; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xFF0B0F1A.toInt()) } }, LinearLayout.LayoutParams(dp(200), dp(200)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; setMargins(0, 0, 0, dp(6)) })
+                else card.addView(text("Beerfly", 34f, true).apply { setTextColor(GOLD) })
                 card.addView(small(say("Lab 0.1 · one phone · one round", "Lab 0.1 · un teléfono · una ronda")), wide(0, 18))
                 listOf(
                     say("Beerflies are flying beer mugs. Ten of them will fly around your room.", "Los beerflies son tarros de cerveza que vuelan. Diez volarán por tu cuarto."),
@@ -405,8 +408,11 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         gameCaught += g.caughtCount; gameOffered += g.roundCount; gameSecs += secs
         Diary.note("round $roundNo ended: $why · ${g.caughtCount} of ${g.roundCount} · $secs s · game so far $gameCaught of $gameOffered")
         message(why, "")
-        // a moment for the last ones to fly off (and a last catch to land), then the scoreboard
-        timer.postDelayed({ scoreboard(why, secs) }, 1800)
+        // founder 2026-12-02: celebrations between the rounds (music, cheers, fireworks over the whole play area);
+        // the last round keeps its fireworks for the finale with the trophy
+        if (roundNo < 10) { music?.fanfare(roundNo); g.celebrate(false); Diary.note("CELEBRATION round $roundNo: fanfare, cheers, fireworks") }
+        // the celebration (and a last catch landing), then the scoreboard
+        timer.postDelayed({ scoreboard(why, secs) }, if (roundNo < 10) 4800 else 1800)
     }
 
     private fun scoreboard(why: String, secs: Long) {
@@ -443,7 +449,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         val g = gl ?: return
         if (phase != "score") return
         phase = "show"; endKind = "trophy"; card.visibility = View.GONE; topBox.visibility = View.GONE
-        snd.chime(); g.startTrophy()
+        g.startTrophy(); g.celebrate(true); music?.finale(); Diary.note("FINALE: march, crowd, fireworks")
     }
     private fun curtain() {
         val g = gl ?: return

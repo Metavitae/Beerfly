@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Kithe presents Beerfly</title>
+<style>
+  html,body{margin:0;height:100%;background:#0B0F1A;overflow:hidden;font-family:system-ui,-apple-system,Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+  #stage{position:fixed;inset:0;overflow:hidden;transition:opacity .3s ease;background:#0B0F1A}
+  /* web preview only: the stage is a phone-shaped window */
+  body.web{background:radial-gradient(circle at 50% 30%,#1b2238,#07090f)}
+  body.web #stage{inset:auto;top:50%;left:50%;transform:translate(-50%,-50%);height:min(94vh,205vw);aspect-ratio:9/19.5;border-radius:26px;box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 0 2px #262d44}
+  @media (max-width:560px){body.web #stage{inset:0;transform:none;height:auto;aspect-ratio:auto;border-radius:0}}
+  canvas{position:absolute;inset:0;display:block}
+  #presents{position:absolute;left:0;right:0;text-align:center;font-weight:900;font-size:19px;letter-spacing:.36em;padding-left:.36em;color:#fff8ea;
+    opacity:0;transition:opacity .3s ease;pointer-events:none;width:max-content;margin:0 auto;padding:7px 14px 7px calc(14px + .36em);border-radius:14px;background:rgba(11,15,26,.55);text-shadow:0 2px 0 rgba(90,40,10,.75),0 0 16px rgba(255,190,90,.75)}
+  #skip{position:absolute;bottom:4.5%;left:50%;transform:translateX(-50%);font-size:12px;letter-spacing:.14em;color:rgba(255,248,234,.85);
+    padding:6px 14px;border-radius:14px;background:rgba(11,15,26,.35);border:1px solid rgba(255,248,234,.35);opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap}
+  #splat{position:absolute;inset:0;pointer-events:none}
+  .blob{position:absolute;border-radius:50%;background:radial-gradient(circle at 42% 38%,#fffdf6 0%,#fff4d8 52%,rgba(255,240,205,.85) 64%,rgba(255,236,200,0) 72%);transform:scale(0)}
+  .drip{position:absolute;border-radius:0 0 999px 999px;background:linear-gradient(#fff4d8,#fff8e8 70%,#ffefc8);transform-origin:top center}
+  #pick{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(11,15,26,.92);color:#fff8ea;z-index:5;text-align:center}
+  #pick[hidden]{display:none}
+  #pick h1{font-size:15px;letter-spacing:.3em;font-weight:800;margin:0 0 6px;color:#ffd27a}
+  #pick button{font:inherit;font-size:17px;font-weight:800;color:#0B0F1A;background:linear-gradient(135deg,#ffe08a,#f2a81d);border:0;border-radius:16px;padding:16px 22px;width:76%;cursor:pointer;box-shadow:0 6px 0 #8a5a10}
+  #pick button:active{transform:translateY(3px);box-shadow:0 3px 0 #8a5a10}
+  #pick small{display:block;font-size:12px;font-weight:600;opacity:.75;margin-top:4px}
+  #pick p{font-size:12px;opacity:.6;margin:6px 0 0}
+</style></head>
+<body>
+<div id="stage">
+  <div id="splat"></div>
+  <div id="presents">KITHE PRESENTS</div>
+  <div id="skip">tap to skip</div>
+  <div id="pick" hidden>
+    <h1>KITHE PRESENTS BEERFLY</h1>
+    <button data-v="1">1 · The jailbreak<small>a beer escapes the barman</small></button>
+    <button data-v="3">3 · The drunk pilot<small>a tipsy beerfly tows the K</small></button>
+    <p>sound on · tap during a show to skip it</p>
+  </div>
+</div>
+<script src="three.min.js"></script>
+<script>
+'use strict';
+/* "Kithe presents Beerfly": two candidate openings, written new for Beerfly (CC, 2026-12-02), following the
+   Kithe Presentations RULES: nothing taken from an earlier opening. Every sound is a real recording (CC0), the tunes are
+   original. ?v=1 the jailbreak, ?v=3 the drunk pilot. In the app, window.Kithe plays the sounds; in a browser the page
+   plays them itself and offers both. ?at=<s> freezes the clock (pictures for checking). */
+const Q = new URLSearchParams(location.search);
+const APP = !!window.Kithe;
+const ES = Q.get('es') === '1', MUTE = Q.get('mute') === '1', CALM = Q.get('calm') === '1';
+const AT = Q.has('at') ? parseFloat(Q.get('at')) : -1;
+if (!APP) document.body.classList.add('web');
+const $ = id => document.getElementById(id);
+if (ES) { $('presents').textContent = 'KITHE PRESENTA'; $('skip').textContent = 'toca para saltar'; }
+const stage = $('stage');
+const V3 = THREE.Vector3;
+
+/* ---------------- sound: real recorded instruments, played note by note ---------------- */
+const INST = {
+  trumpet: [['trumpet_a3', 57.04], ['trumpet_c4', 60.16], ['trumpet_ds4', 62.97], ['trumpet_g4', 67.08], ['trumpet_as4', 69.93], ['trumpet_d5', 74.02], ['trumpet_f5', 77.04]],
+  tuba: [['tuba_a1', 33], ['tuba_ds2', 39], ['tuba_d3', 50]],
+  trombone: [['trombone_f2', 41], ['trombone_as2', 46], ['trombone_f3', 53], ['trombone_as3', 58], ['trombone_d4', 62]],
+};
+const HIT = { snare: 'snare_1', kick: 'kick_1', tamb: 'tambourine_1', crash: 'crash_1', roll: 'roll_1', cowbell: 'cowbell_1', timp: 'timpani_1',
+  tri: 'bell_triangle', pour: 'pour', cork: 'cork', whoosh: 'whoosh', buzz: 'buzz', clink: 'clink_g6' };
+const WebSound = (() => {
+  let ctx = null, master = null; const buf = {}, live = [];
+  const files = new Set([...Object.values(INST).flat().map(a => a[0]), ...Object.values(HIT)]);
+  return {
+    async load() {
+      ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.connect(ctx.destination);
+      await Promise.all([...files].map(f => fetch('snd/' + f + '.ogg').then(r => r.arrayBuffer()).then(a => ctx.decodeAudioData(a)).then(b => { buf[f] = b; }).catch(() => {})));
+    },
+    note(n, m, v) {
+      if (!ctx) return; let f, rate;
+      if (HIT[n]) { f = HIT[n]; rate = Math.pow(2, (m || 0) / 12); }
+      else { const set = INST[n]; if (!set) return; let b = set[0]; for (const s of set) if (Math.abs(s[1] - m) < Math.abs(b[1] - m)) b = s; f = b[0]; rate = Math.pow(2, (m - b[1]) / 12); }
+      const b = buf[f]; if (!b) return;
+      const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = Math.min(2, Math.max(0.5, rate));
+      const g = ctx.createGain(); g.gain.value = v; s.connect(g); g.connect(master); s.start(); live.push(s);
+      if (live.length > 40) live.shift();
+    },
+    hush() { for (const s of live) try { s.stop(); } catch (e) { } live.length = 0; },
+    fade() { if (master) master.gain.setTargetAtTime(0, ctx.currentTime, 0.08); },
+    reset() { if (master) { master.gain.cancelScheduledValues(0); master.gain.value = 1; } live.length = 0; },
+  };
+})();
+const K_ = window.Kithe;
+const SND = {
+  note(n, m, v) { if (MUTE || AT >= 0) return; try { APP ? K_.note(n, m, v) : WebSound.note(n, m, v); } catch (e) { } },
+  hush() { if (AT >= 0) return; try { APP ? K_.hush() : WebSound.hush(); } catch (e) { } },
+};
+
+/* ---------------- small helpers ---------------- */
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const lin = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+const seg = (t, a, b) => ease(lin(t, a, b));
+const bump = (x, w) => (x < 0 || x > w) ? 0 : Math.sin(x / w * Math.PI);
+const springy = x => x <= 0 ? 0 : x >= 1 ? 1 : 1 + Math.pow(2, -9 * x) * Math.sin((x * 9 - 0.75) * 2.0944) - Math.pow(2, -9);
+function tex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); if (srgb) t.encoding = THREE.sRGBEncoding; return t;
+}
+const softDot = tex(64, 64, (x) => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.55, 'rgba(255,255,255,.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); });
+const glow = tex(64, 64, (x) => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.3, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); });
+const starTex = tex(64, 64, (x) => { x.translate(32, 32); x.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 12 : 29, a = i / 10 * Math.PI * 2 - Math.PI / 2; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); } x.closePath(); x.fillStyle = '#ffe14d'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#a86a00'; x.stroke(); });
+
+/* the wings: a see-through film with white veins (the game's beerflies, no faces: just attitude) */
+const wingTex = tex(256, 128, (x, w, h) => {
+  x.translate(6, h / 2);
+  x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(40, -60, 190, -64, 238, -28); x.bezierCurveTo(254, -4, 222, 30, 150, 34); x.bezierCurveTo(90, 38, 30, 24, 0, 0); x.closePath();
+  const g = x.createLinearGradient(0, -60, 240, 40); g.addColorStop(0, 'rgba(185,235,255,.6)'); g.addColorStop(.5, 'rgba(255,215,250,.5)'); g.addColorStop(1, 'rgba(255,246,185,.55)');
+  x.fillStyle = g; x.fill(); x.lineWidth = 5; x.strokeStyle = 'rgba(255,255,255,.95)'; x.stroke();
+  x.lineWidth = 2.5; x.strokeStyle = 'rgba(255,255,255,.75)'; x.beginPath();
+  x.moveTo(6, -2); x.bezierCurveTo(60, -44, 170, -50, 226, -26); x.moveTo(6, 2); x.bezierCurveTo(80, 10, 160, 14, 205, 20);
+  for (const k of [.34, .58, .8]) { x.moveTo(240 * k, -48 + k * 12); x.quadraticCurveTo(240 * k + 8, -8, 240 * k + 2, 30 - k * 8); }
+  x.stroke();
+});
+const wingGeo = new THREE.PlaneGeometry(1, 0.5); wingGeo.translate(0.5, 0, 0);
+
+/* a beerfly: a glass mug of golden beer with a foam head and two pairs of wings */
+function makeBeerfly() {
+  const g = new THREE.Group();
+  const glassM = new THREE.MeshPhongMaterial({ color: '#e8f6ff', transparent: true, opacity: 0.3, shininess: 140, specular: '#ffffff', side: THREE.DoubleSide, depthWrite: false });
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.38, 1, 28, 1, true), glassM); wall.position.y = 0.5; wall.renderOrder = 3;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.09, 28), new THREE.MeshPhongMaterial({ color: '#dff2ff', transparent: true, opacity: 0.6, shininess: 140 })); base.position.y = 0.045;
+  const beer = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.36, 1, 28), new THREE.MeshPhongMaterial({ color: '#f2a81d', emissive: '#8a4c00', emissiveIntensity: 0.5, shininess: 70, specular: '#fff0c0' }));
+  const foamM = new THREE.MeshLambertMaterial({ color: '#fff6e3', emissive: '#6a5534', emissiveIntensity: 0.3 });
+  const foam = new THREE.Group();
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.41, 0.12, 28), foamM); foam.add(cap);
+  for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, s = new THREE.Mesh(new THREE.SphereGeometry(0.13 + 0.04 * Math.sin(i * 2.3), 14, 10), foamM); s.position.set(Math.cos(a) * 0.34, 0.07, Math.sin(a) * 0.34); foam.add(s); }
+  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.3, 18, 12), foamM); crown.scale.y = 0.5; crown.position.y = 0.09; foam.add(crown);
+  // a foam drip down the side
+  const drip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), foamM); drip.scale.y = 2.2; drip.position.set(0.12, -0.06, 0.41); foam.add(drip);
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.055, 10, 24, Math.PI), new THREE.MeshPhongMaterial({ color: '#e8f6ff', transparent: true, opacity: 0.5, shininess: 140 }));
+  handle.rotation.z = -Math.PI / 2; handle.position.set(0.4, 0.52, 0);
+  g.add(base, beer, foam, wall, handle);
+  const wm = new THREE.MeshBasicMaterial({ map: wingTex, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  const wings = [];
+  for (const side of [1, -1]) for (const [y, z, L, ph] of [[0.72, -0.22, 0.95, 0], [0.52, -0.28, 0.72, 0.6]]) {
+    const p = new THREE.Group(); p.position.set(side * 0.16, y, z);
+    const m = new THREE.Mesh(wingGeo, wm); m.scale.set(L, L, 1); m.renderOrder = 4; p.add(m);
+    p.scale.x = side; p.userData = { side, ph, base: y > 0.6 ? 0.35 : -0.05 }; g.add(p); wings.push(p);
+  }
+  const api = {
+    g, wall, beer, foam, wings, mats: [glassM, foamM, wm],
+    level(l) { beer.visible = l > 0.01; beer.scale.y = Math.max(0.001, 0.82 * l); beer.position.y = 0.09 + 0.82 * l / 2; foam.visible = l > 0.12; foam.position.y = 0.09 + 0.82 * l + 0.03; foam.scale.setScalar(0.4 + 0.6 * clamp((l - 0.12) / 0.5, 0, 1)); },
+    wingsOut(k) { for (const p of wings) { p.visible = k > 0.01; const s = Math.max(0.001, k); p.children[0].scale.set(s * (p.userData.base > 0 ? 0.95 : 0.72), s * (p.userData.base > 0 ? 0.95 : 0.72), 1); } },
+    flap(t, rate = 26, amp = 0.55) { for (const p of wings) { const a = p.userData.base + amp * Math.sin(t * rate + p.userData.ph); p.rotation.set(0, -0.45, a); } },
+  };
+  api.level(1); api.wingsOut(1); api.flap(0);
+  return api;
+}
+
+/* Kithe's K: the four shapes of the Kithe logo, extruded, in its own colours */
+function makeK() {
+  const S = 200, CX = 512, CY = 511.5, X = v => (v - CX) / S, Y = v => (CY - v) / S;
+  const L = X(360), M = X(468), T = Y(363), Bt = Y(660), P = X(668), rr = 70 / S, rb = 55 / S, rs = 8 / S;
+  const slab = (x0, y0, x1, y1, c) => {
+    const s = new THREE.Shape(); s.moveTo(x0 + c.tl, y1); s.lineTo(x1 - c.tr, y1); if (c.tr) s.quadraticCurveTo(x1, y1, x1, y1 - c.tr);
+    s.lineTo(x1, y0 + c.br); if (c.br) s.quadraticCurveTo(x1, y0, x1 - c.br, y0); s.lineTo(x0 + c.bl, y0); if (c.bl) s.quadraticCurveTo(x0, y0, x0, y0 + c.bl);
+    s.lineTo(x0, y1 - c.tl); if (c.tl) s.quadraticCurveTo(x0, y1, x0 + c.tl, y1); return s;
+  };
+  const leaf = (tip, corner, c1, c2) => { const s = new THREE.Shape(); s.moveTo(tip[0], tip[1]); s.quadraticCurveTo(c1[0], c1[1], corner[0], corner[1]); s.quadraticCurveTo(c2[0], c2[1], tip[0], tip[1]); return s; };
+  const parts = [
+    [slab(L, 0, M, T, { tl: rs, tr: rr, br: 0, bl: 0 }), '#2c8b9c'],
+    [slab(L, Bt, M, 0, { tl: 0, tr: 0, br: rr, bl: rb }), '#1b5c7d'],
+    [leaf([M, 0], [P, T], [P, 0], [M, T]), '#35b77e'],
+    [leaf([M, 0], [P, Bt], [P, 0], [M, Bt]), '#2c8f73'],
+  ];
+  const g = new THREE.Group(), inner = new THREE.Group(), mats = [];
+  const ex = { depth: 0.18, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2, curveSegments: 20 };
+  parts.forEach(([s, c], i) => { const geo = new THREE.ExtrudeGeometry(s, ex); geo.translate(0, 0, -ex.depth / 2); const m = new THREE.MeshPhongMaterial({ color: c, shininess: 90, specular: '#bfe8dc' }); m.userData.c = new THREE.Color(c); mats.push(m); const me = new THREE.Mesh(geo, m); me.position.z = i * 0.001; inner.add(me); });
+  const bb = new THREE.Box3().setFromObject(inner), ctr = bb.getCenter(new V3()); inner.position.sub(ctr);
+  g.add(inner);
+  return { g, inner, mats, h: bb.max.y - bb.min.y, w: bb.max.x - bb.min.x };
+}
+
+/* the approved Beerfly logo (round 5 holo foil, Chat 2026-12-02) with a light sweep across its foil */
+function makeLogo() {
+  const t = new THREE.TextureLoader().load('logo.png'); t.minFilter = THREE.LinearFilter;
+  const m = new THREE.ShaderMaterial({
+    uniforms: { map: { value: t }, sweep: { value: -1 }, op: { value: 0 } }, transparent: true, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D map; uniform float sweep, op; varying vec2 vUv;' +
+      'void main(){ vec4 c = texture2D(map, vUv); float lum = max(c.r, max(c.g, c.b)); float d = (vUv.x + (1.0 - vUv.y) * 0.55) - sweep;' +
+      ' float band = exp(-d * d * 160.0); gl_FragColor = vec4(c.rgb + band * smoothstep(0.22, 0.55, lum) * vec3(0.9), op); }',
+  });
+  const me = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); me.renderOrder = 30; return me;
+}
+
+/* foam drops / sparkles that burst from a point */
+function makeBurst(n, color, size, grav = -3) {
+  const pos = new Float32Array(n * 3), vel = Array.from({ length: n }, () => new V3());
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ map: softDot, color, size, transparent: true, depthWrite: false });
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 8;
+  let t0 = -1; const o = new V3();
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  return {
+    pts,
+    fire(at, origin, speed, up = 0) { t0 = at; o.copy(origin); for (const v of vel) v.set(rnd() - 0.5, rnd() - 0.5 + up, rnd() - 0.5).normalize().multiplyScalar(speed * (0.35 + rnd() * 0.85)); },
+    update(t) {
+      if (t0 < 0 || t < t0 || t > t0 + 1.5) { pts.visible = false; return; }
+      const k = t - t0; pts.visible = true;
+      for (let i = 0; i < n; i++) { const v = vel[i]; pos[i * 3] = o.x + v.x * k; pos[i * 3 + 1] = o.y + v.y * k + grav * k * k * 0.5; pos[i * 3 + 2] = o.z + v.z * k; }
+      geo.attributes.position.needsUpdate = true; mat.opacity = 1 - k / 1.5;
+    },
+  };
+}
+function rodBetween(mesh, a, b) {
+  const d = new V3().subVectors(b, a), len = d.length();
+  mesh.position.copy(a).addScaledVector(d, 0.5); mesh.scale.set(1, Math.max(0.001, len), 1);
+  mesh.quaternion.setFromUnitVectors(new V3(0, 1, 0), d.normalize());
+}
+
+/* the sound/event list of a show: [time, instrument or hit, midi (or semitones for hits), volume] */
+function band() { const L = []; const N = (t, i, m, v) => L.push([t, i, m, v]); return { L, N }; }
+
+/* ======================================================================================
+   1 · THE JAILBREAK
+   A bar tap pours a beer. The barman's glove reaches for it; the mug sprouts wings and BURPS: the burp is a foam bubble
+   that floats up and sets into Kithe's K. The whole shelf of glasses breaks out after it, two of them carry the K off,
+   and the runaway turns into the Beerfly logo.
+   Tune: a sneaky tiptoe on tuba while it pours, silence, the burp, then a swinging brass getaway in D.
+   ====================================================================================== */
+function show1(W, H) {
+  const sc = new THREE.Scene();
+  sc.background = tex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#b8553a'); g.addColorStop(.45, '#ec9a5c'); g.addColorStop(1, '#ffd9a0'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+  const cam = new THREE.PerspectiveCamera(50, W / H, 0.03, 80); sc.add(cam);
+  sc.add(new THREE.HemisphereLight('#fff1d6', '#7a4020', 0.85));
+  const key = new THREE.DirectionalLight('#ffe2b0', 0.95); key.position.set(2, 4, 3); sc.add(key);
+  const rim = new THREE.DirectionalLight('#a8dcff', 0.4); rim.position.set(-3, 2, -2); sc.add(rim);
+  // the back wall: warm bricks, with a string of bulbs
+  const bricks = tex(512, 512, (x, w, h) => { x.fillStyle = '#6e3420'; x.fillRect(0, 0, w, h); for (let r = 0; r < 16; r++) for (let c = -1; c < 9; c++) { const ox = (r % 2) * 29; x.fillStyle = `hsl(${12 + ((r * 7 + c * 13) % 9)},${48 + ((r + c) % 5) * 4}%,${33 + ((r * 3 + c * 5 + 20) % 7) * 2}%)`; x.fillRect(c * 58 + ox + 2, r * 32 + 2, 54, 28); } });
+  bricks.wrapS = bricks.wrapT = THREE.RepeatWrapping; bricks.repeat.set(3, 2);
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 9), new THREE.MeshLambertMaterial({ map: bricks })); wall.position.set(0, 2.6, -2.7); sc.add(wall);
+  const bulbs = [];
+  for (let i = 0; i < 22; i++) { const x = -3.3 + i * 0.31, y = 4.05 - 0.28 * Math.cos((x / 3.3) * Math.PI / 2) ** 2; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: ['#ffd27a', '#ff9f6b', '#fff1b0'][i % 3], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); s.position.set(x, y, -2.5); s.scale.setScalar(0.42); sc.add(s); bulbs.push(s); }
+  // shelves of glasses (the jailbreak)
+  const wood = new THREE.MeshLambertMaterial({ color: '#7a4422' });
+  for (const y of [1.78, 2.5]) { const b = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.07, 0.45), wood); b.position.set(0, y - 0.035, -2.35); sc.add(b); }
+  const shelf = [];
+  for (let i = 0; i < 10; i++) { const f = makeBeerfly(); f.wingsOut(0); const r = i < 5 ? 0 : 1; f.g.scale.setScalar(0.34); f.g.position.set(-0.8 + (i % 5) * 0.4, r ? 2.5 : 1.78, -2.3); f.home = f.g.position.clone(); sc.add(f.g); shelf.push(f); }
+  // the bar counter
+  const top = new THREE.Mesh(new THREE.BoxGeometry(6, 0.18, 2), new THREE.MeshPhongMaterial({ color: '#a8622e', shininess: 60, specular: '#ffcf9a' })); top.position.set(0, -0.09, 0.2); sc.add(top);
+  const front = new THREE.Mesh(new THREE.BoxGeometry(6, 1.6, 0.1), new THREE.MeshLambertMaterial({ color: '#6e3b1c' })); front.position.set(0, -0.98, 1.2); sc.add(front);
+  // the beer tap
+  const chrome = new THREE.MeshPhongMaterial({ color: '#d6dbe2', shininess: 130, specular: '#ffffff' });
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.55, 18), chrome); tower.position.set(0, 0.775, -0.5); sc.add(tower);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 12), chrome); arm.rotation.x = Math.PI / 2; arm.position.set(0, 1.47, -0.26); sc.add(arm);
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.03, 0.13, 12), chrome); nozzle.position.set(0, 1.41, -0.02); sc.add(nozzle);
+  const lever = new THREE.Group(); lever.position.set(0, 1.55, -0.5); sc.add(lever);
+  { const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.5, 12), new THREE.MeshPhongMaterial({ color: '#2b1a10', shininess: 60 })); stick.position.y = 0.25; lever.add(stick);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), new THREE.MeshPhongMaterial({ color: '#f2a81d', shininess: 120, specular: '#fff' })); knob.position.y = 0.52; lever.add(knob); }
+  const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 1, 10), new THREE.MeshPhongMaterial({ color: '#f5b52e', emissive: '#8a4c00', emissiveIntensity: 0.45, transparent: true, opacity: 0.9 })); sc.add(stream);
+  // the hero
+  const hero = makeBeerfly(); hero.wingsOut(0); sc.add(hero.g);
+  // the barman's glove (cartoon white glove, striped sleeve)
+  const glove = new THREE.Group(); sc.add(glove);
+  const fingers = [];
+  { const wM = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#4a4a52', emissiveIntensity: 0.25 });
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), wM); palm.scale.set(1, 0.85, 0.5); glove.add(palm);
+    for (let i = 0; i < 4; i++) { const p = new THREE.Group(); p.position.set(-0.2, 0.17 - i * 0.11, 0.02); const f = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.068, 0.3, 12), wM); f.rotation.z = Math.PI / 2; f.position.x = -0.15; const tip = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 8), wM); tip.position.x = -0.3; p.add(f, tip); glove.add(p); fingers.push(p); }
+    const th = new THREE.Group(); th.position.set(-0.05, 0.22, 0.12); const tf = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.26, 12), wM); tf.position.y = 0.13; const tt = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), wM); tt.position.y = 0.26; th.add(tf, tt); th.rotation.z = 0.5; glove.add(th); glove.userData.th = th;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.33, 0.22, 20), wM); cuff.rotation.z = Math.PI / 2; cuff.position.x = 0.36; glove.add(cuff);
+    const stripes = tex(64, 64, (x) => { for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#ffffff' : '#c0392b'; x.fillRect(0, i * 8, 64, 8); } }); stripes.wrapS = stripes.wrapT = THREE.RepeatWrapping; stripes.repeat.set(4, 1);
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.6, 20), new THREE.MeshLambertMaterial({ map: stripes })); sleeve.rotation.z = Math.PI / 2; sleeve.position.x = 1.25; glove.add(sleeve); }
+  // the burp bubble, and the K it becomes
+  const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), new THREE.MeshPhongMaterial({ color: '#fff6e3', emissive: '#7a6440', emissiveIntensity: 0.35, shininess: 110, specular: '#ffffff', transparent: true, opacity: 0.9 })); sc.add(bubble);
+  const K = makeK(); sc.add(K.g); const KPOS = new V3(0, 3.15, 0);
+  const cream = new THREE.Color('#fff6e3');
+  const puff = makeBurst(70, '#fff6e3', 0.11, -1.2); sc.add(puff.pts);
+  const shake = makeBurst(40, '#fff6e3', 0.07); sc.add(shake.pts);
+  const spark = makeBurst(60, '#ffe08a', 0.035, -0.4); cam.add(spark.pts);
+  // the navy curtain and the logo, held in front of the camera
+  const curtain = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshBasicMaterial({ color: new THREE.Color('#0B0F1A').convertSRGBToLinear(), transparent: true, opacity: 0, depthWrite: false })); curtain.position.z = -2.4; curtain.renderOrder = 20; cam.add(curtain);
+  const logo = makeLogo(); logo.position.z = -1.6; cam.add(logo);
+  const halfH = d => d * Math.tan(25 * Math.PI / 180);
+  const WL = Math.min(halfH(1.6) * 2 * (W / H) * 0.98, halfH(1.6) * 2 * 0.62); logo.scale.setScalar(WL);
+  // where the runaway lands: on the logo's own mug (its centre is at 47 % across, 37 % down the picture)
+  const HS = 0.33 * WL / 1.15, heroLocal = new V3(-0.03 * WL, 0.15 * WL - 0.55 * HS, -1.6 + 0.05);
+  const heroQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, 0.75, 0.3));
+
+  const { L, N } = band();
+  // tiptoe: tuba on its toes while the beer pours
+  [38, 0, 33, 0, 38, 41, 40, 0].forEach((m, k) => { if (m) N(0.2 + k * 0.25, 'tuba', m, 0.5); });
+  for (let k = 0; k < 4; k++) N(0.33 + k * 0.5, 'snare', 0, 0.1);
+  N(0.3, 'pour', 0, 0.55);
+  N(2.35, 'cork', 0, 0.55); N(2.47, 'cork', 3, 0.5); N(2.45, 'buzz', 0, 0.3);
+  N(2.75, 'tuba', 26, 1.0); N(2.75, 'trombone', 36, 0.45);                  // the BURP
+  N(3.05, 'whoosh', 0, 0.5); N(3.1, 'buzz', 2, 0.35);
+  N(3.22, 'kick', 0, 0.25); N(3.35, 'tamb', 0, 0.3); N(3.6, 'tamb', 0, 0.25);  // grabs nothing; shakes a fist
+  for (let i = 0; i <= 12; i++) N(3.2 + i * 0.06, 'trombone', 46 + i, 0.18);    // the bubble floats up
+  N(4.0, 'crash', 0, 0.55); N(4.0, 'kick', 0, 0.8); N(4.0, 'timp', 0, 0.5); N(4.0, 'cork', -3, 0.55);
+  [62, 66, 69].forEach(m => N(4.0, 'trumpet', m, 0.45)); N(4.0, 'trombone', 50, 0.45); N(4.0, 'tuba', 38, 0.6);
+  // the getaway: swing in D
+  const T0 = 4.45, B = 0.4286;
+  [[0, 69], [0.667, 72], [1, 74], [2, 72], [2.667, 69], [3, 67], [4, 69], [5, 65], [5.667, 67], [6, 69], [7, 74], [7.667, 77], [8, 76], [8.667, 74], [9, 72], [9.667, 69]]
+    .forEach(([b, m]) => N(T0 + b * B, 'trumpet', m, 0.45));
+  [38, 41, 45, 48, 46, 45, 43, 41, 40, 37].forEach((m, k) => N(T0 + k * B, 'tuba', m, 0.55));
+  for (let k = 0; k < 10; k++) { N(T0 + k * B, k % 2 ? 'snare' : 'kick', 0, k % 2 ? 0.3 : 0.45); N(T0 + (k + 0.667) * B, 'tamb', 0, 0.16); }
+  for (let i = 0; i < 10; i++) { N(5.72 + i * 0.05, 'tamb', 0, 0.06); N(6.0 + i * 0.07, 'cork', i * 1.2, 0.3); }
+  N(7.4, 'whoosh', 2, 0.4);
+  const F = 8.95;
+  [62, 66, 69, 74].forEach(m => N(F, 'trumpet', m, 0.42)); [50, 57].forEach(m => N(F, 'trombone', m, 0.42)); N(F, 'tuba', 38, 0.7);
+  N(F, 'crash', 0, 0.6); N(F, 'timp', 0, 0.5); N(F, 'kick', 0, 0.7); N(9.3, 'tri', 0, 0.3); N(9.6, 'tri', 5, 0.22);
+
+  const camA = { p: new V3(0.25, 0.95, 3.1), l: new V3(0, 0.72, 0) }, camB = { p: new V3(0, 3.0, 3.6), l: new V3(0, 3.1, 0) }, camC = { p: new V3(0, 2.75, 3.6), l: new V3(0, 2.55, -2.3) };
+  let fired = { puff: 0, shake: 0, spark: 0 };
+  const heroStart = new V3(1.7, 4.6, -0.6);
+
+  function update(t) {
+    // camera: the tap, then up with the bubble, then the shelf
+    const k1 = seg(t, 3.2, 4.0), k2 = seg(t, 5.45, 6.1);
+    cam.position.copy(camA.p).lerp(camB.p, k1).lerp(camC.p, k2);
+    cam.lookAt(camA.l.clone().lerp(camB.l, k1).lerp(camC.l, k2));
+    cam.updateMatrixWorld();
+    for (let i = 0; i < bulbs.length; i++) bulbs[i].material.opacity = 0.75 + 0.25 * Math.sin(t * 3 + i * 1.7);
+    // the pour (the tap goes once the camera has left it)
+    tower.visible = arm.visible = nozzle.visible = lever.visible = t < 3.08;
+    const pull = seg(t, 0.12, 0.38) * (1 - seg(t, 1.85, 2.1)); lever.rotation.x = pull * 0.75;
+    const lvl = seg(t, 0.32, 1.95); hero.level(lvl);
+    const pouring = t > 0.3 && t < 1.98;
+    stream.visible = pouring;
+    if (pouring) { const yTop = 1.35, yBot = 0.09 + 0.82 * lvl + 0.04; stream.scale.set(1, yTop - yBot, 1); stream.position.set(0, (yTop + yBot) / 2, 0); }
+    // the hero: wiggles, sprouts wings, burps, escapes
+    const wk = springy(lin(t, 2.35, 2.8)); hero.wingsOut(wk); hero.flap(t, 30, 0.6);
+    const sq = bump(t - 2.72, 0.3);
+    hero.g.scale.set(1 + 0.14 * sq, 1 - 0.2 * sq, 1 + 0.14 * sq);
+    const wig = 0.07 * Math.sin(t * 55) * bump(t - 2.15, 0.45);
+    if (t < 3.05) { hero.g.position.set(wig * 0.5, 0, 0); hero.g.rotation.set(0, 0, wig); hero.g.visible = true; }
+    else if (t < 3.9) { const u = t - 3.05; hero.g.position.set(-0.5 * u, 16 * u * u, 0.2 * u); hero.g.rotation.set(0.2, 0, 0.35 * Math.sin(u * 14)); hero.g.visible = true; }
+    else if (t < 7.35) hero.g.visible = false;
+    else {
+      // the runaway comes back and turns into the logo
+      hero.g.visible = t < 8.98;
+      const u = seg(t, 7.35, 8.55);
+      const target = cam.localToWorld(heroLocal.clone());
+      const p = heroStart.clone().lerp(target, u); p.y += Math.sin(u * Math.PI) * 0.4; p.x += Math.sin(u * Math.PI * 2) * 0.25 * (1 - u);
+      hero.g.position.copy(p);
+      const qTarget = cam.quaternion.clone().multiply(heroQ);
+      const qFly = cam.quaternion.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, -0.6, -0.5 + 0.3 * Math.sin(t * 9))));
+      hero.g.quaternion.copy(qFly).slerp(qTarget, u);
+      const shrink = 1 - seg(t, 8.62, 8.97);
+      hero.g.scale.setScalar(Math.max(0.001, (0.6 + (HS - 0.6) * u) * shrink));
+      hero.flap(t, 34, 0.55);
+    }
+    // the glove
+    let gx = 2.6 - 1.65 * seg(t, 1.95, 2.55) - 0.1 * seg(t, 2.55, 3.05) + 2.0 * seg(t, 3.9, 4.35);
+    glove.position.set(gx, 0.55, 0.12);
+    glove.rotation.set(0, 0, 0.28 * Math.sin(t * 32) * bump(t - 3.3, 0.6));
+    const curl = seg(t, 3.08, 3.22); for (const f of fingers) f.rotation.z = curl * 1.9; glove.userData.th.rotation.z = 0.5 + curl * 1.2;
+    glove.visible = t > 1.9 && t < 4.4;
+    // the bubble rises and sets into the K
+    bubble.visible = t > 2.74 && t < 4.22;
+    if (bubble.visible) {
+      const r = 0.1 + 0.42 * seg(t, 2.74, 3.5);
+      const pop = 1 - seg(t, 4.0, 4.22);
+      const w = 0.07 * Math.sin(t * 13);
+      bubble.scale.set(r * (1 + w) * pop, r * (1 - w) * pop, r * pop);
+      bubble.position.set(0, 1.12 + r * 0.8 + (KPOS.y - 1.5) * seg(t, 3.0, 3.95), 0.05);
+    }
+    if (t >= 4.0 && !fired.puff) { fired.puff = 1; puff.fire(4.0, KPOS, 1.5, 0.15); }
+    puff.update(t);
+    K.g.visible = t >= 4.0 && t < 8.4;
+    if (K.g.visible) {
+      const s = 0.5 * springy(lin(t, 4.0, 4.6));
+      K.g.scale.setScalar(Math.max(0.001, s));
+      const col = seg(t, 4.08, 4.75); K.mats.forEach(m => m.color.copy(cream).lerp(m.userData.c, col));
+      let ky = KPOS.y + 0.04 * Math.sin((t - 4) * 2), kx = 0;
+      if (t > 7.0) { const u = t - 7.0; ky += 3.2 * u * u; kx = 0.15 * Math.sin(u * 7); }
+      K.g.position.set(kx, ky, KPOS.z); K.g.rotation.set(0, 0.28 * Math.sin((t - 4) * 1.6), t > 7 ? 0.12 * Math.sin((t - 7) * 9) : 0);
+    }
+    $('presents').style.top = '67%';
+    $('presents').style.opacity = (t > 4.35 && t < 5.75) ? 1 : 0;
+    // the shelf breaks out
+    for (let i = 0; i < 10; i++) {
+      const f = shelf[i], ws = 6.0 + i * 0.07, L0 = 6.32 + i * 0.05;
+      f.wingsOut(springy(lin(t, ws, ws + 0.35))); f.flap(t + i, 32, 0.55);
+      const jit = 0.03 * Math.sin(t * 70 + i) * bump(t - (5.7 + i * 0.05), 0.55);
+      const carrier = i === 2 || i === 7;
+      if (t < L0) { f.g.position.copy(f.home); f.g.position.x += jit; f.g.rotation.set(0, 0, jit * 3); f.g.visible = true; continue; }
+      const u = t - L0;
+      if (carrier) {
+        const side = i === 2 ? -1 : 1, kp = K.g.position;
+        const tgt = new V3(kp.x + side * 0.5, kp.y + 0.28, kp.z + 0.05);
+        f.g.position.copy(f.home).lerp(tgt, seg(t, L0, L0 + 0.5)); f.g.rotation.set(0, 0, side * -0.25);
+        f.g.visible = t < 8.4;
+      } else {
+        const d = new V3(f.home.x * 2.4 + (i % 2 ? 0.7 : -0.7), 3.0 + (i % 3) * 0.6, 4.6);
+        f.g.position.copy(f.home).addScaledVector(d, u * u * 0.9 + u * 0.3); f.g.rotation.set(0.3, 0, Math.sin(u * 8 + i) * 0.3);
+        f.g.visible = u < 1.6;
+      }
+    }
+    // the curtain, the logo, its sparkle and the light sweep
+    curtain.material.opacity = seg(t, 7.45, 8.35);
+    logo.material.uniforms.op.value = seg(t, 8.55, 8.95);
+    logo.material.uniforms.sweep.value = -0.4 + lin(t, 9.05, 10.4) * 2.2;
+    if (t >= 8.75 && !fired.spark) { fired.spark = 1; spark.fire(8.75, heroLocal.clone().add(new V3(0, 0.5 * HS, 0.02)), 0.5, 0.2); }
+    spark.update(t);
+  }
+  return { sc, cam, update, tune: L, END: 11.0 };
+}
+
+/* ======================================================================================
+   3 · THE DRUNK PILOT
+   A tipsy beerfly flies across a sunny sky like a banner plane, Kithe's K swinging on a rope under it, hiccuping.
+   One hiccup too many: it flies straight at us and SPLATS on the screen glass, slides down it, peels off, shakes off
+   the foam, sees stars, then comes back towing the Beerfly logo crooked, straightens it (nearly) and slaps it on the screen.
+   Tune: a wobbly oom-pah-pah waltz in G (trumpet, trombones, tuba) that stops dead at the splat.
+   ====================================================================================== */
+function show3(W, H) {
+  const sc = new THREE.Scene();
+  sc.background = tex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2f9cf0'); g.addColorStop(.55, '#9ad8ff'); g.addColorStop(1, '#ffe6a6'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+  const cam = new THREE.PerspectiveCamera(50, W / H, 0.03, 80); cam.position.set(0, 0, 8); sc.add(cam);
+  sc.add(new THREE.HemisphereLight('#ffffff', '#8fb8d8', 0.9));
+  const sun = new THREE.DirectionalLight('#fff2d0', 0.9); sun.position.set(3, 5, 4); sc.add(sun);
+  const cloudTex = tex(256, 128, (x) => { for (const [cx, cy, r] of [[70, 80, 46], [118, 62, 58], [170, 78, 44], [210, 90, 30], [40, 95, 28]]) { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.7, 'rgba(255,255,255,.92)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 128); } });
+  const clouds = [];
+  let sd = 3; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  for (let i = 0; i < 10; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false })); const w = 3 + rnd() * 3; s.scale.set(w, w * 0.5, 1); s.position.set(-7 + rnd() * 14, -3 + rnd() * 7, -4 - rnd() * 12); s.userData.v = 0.1 + rnd() * 0.2; sc.add(s); clouds.push(s); }
+  const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: '#fff3b0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sunGlow.position.set(2.2, 4.2, -10); sunGlow.scale.setScalar(5); sc.add(sunGlow);
+  const PS = 0.78; const pilot = makeBeerfly(); pilot.g.scale.setScalar(PS); sc.add(pilot.g);
+  const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), new THREE.MeshLambertMaterial({ color: '#8a5a30' })); sc.add(rope);
+  const K = makeK(); sc.add(K.g); K.g.scale.setScalar(0.5);
+  K.inner.position.y -= K.h / 2;               // hangs from its top
+  const KH = K.h * 0.5;
+  const stars = []; for (let i = 0; i < 3; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, transparent: true, depthWrite: false })); s.scale.setScalar(0.16); sc.add(s); stars.push(s); }
+  const drops = makeBurst(46, '#fff6e3', 0.07); sc.add(drops.pts);
+  // the logo (a sticker: a white edge round it while it is towed)
+  const logo = makeLogo(); sc.add(logo);
+  const edge = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.05), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0 })); edge.renderOrder = 29; sc.add(edge);
+  const curtain = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: new THREE.Color('#0B0F1A').convertSRGBToLinear(), transparent: true, opacity: 0, depthWrite: false })); curtain.position.z = -20; curtain.renderOrder = -1; cam.add(curtain);
+  const halfH = d => d * Math.tan(25 * Math.PI / 180);
+  const WL = Math.min(halfH(1.6) * 2 * (W / H) * 0.98, halfH(1.6) * 2 * 0.62);
+  const SLAP = 10.75;
+  // the splat on the glass (blobs and drips drawn over the picture)
+  const splat = $('splat'); splat.innerHTML = '';
+  const blobs = [], dripEls = [];
+  let s2 = 11; const r2 = () => { s2 = (s2 * 16807) % 2147483647; return s2 / 2147483647; };
+  for (let i = 0; i < 16; i++) { const e = document.createElement('div'); e.className = 'blob'; const sz = (i === 0 ? 0.75 : 0.16 + r2() * 0.26) * W; const a = r2() * Math.PI * 2, d = i === 0 ? 0 : (0.18 + r2() * 0.22) * W; e.style.width = e.style.height = sz + 'px'; e.style.left = (W / 2 + Math.cos(a) * d - sz / 2) + 'px'; e.style.top = (H * 0.47 + Math.sin(a) * d * 1.1 - sz / 2) + 'px'; splat.appendChild(e); blobs.push({ e, delay: i === 0 ? 0 : r2() * 0.12 }); }
+  for (let i = 0; i < 7; i++) { const e = document.createElement('div'); e.className = 'drip'; const w = (0.035 + r2() * 0.04) * W; e.style.width = w + 'px'; e.style.left = (W * (0.2 + r2() * 0.6)) + 'px'; e.style.top = (H * (0.47 + r2() * 0.08)) + 'px'; e.style.height = (H * (0.18 + r2() * 0.25)) + 'px'; e.style.transform = 'scaleY(0)'; splat.appendChild(e); dripEls.push({ e, rate: 0.6 + r2() * 0.6 }); }
+
+  const { L, N } = band();
+  // part A: the waltz (3/4), interrupted
+  const T0 = 0.5, B = 0.4545, CUT = 4.38;
+  const nA = (b, i, m, v) => { const t = T0 + b * B; if (t < CUT) N(t, i, m, v); };
+  [[0, 67], [2, 71], [3, 74], [5, 72], [6, 71], [7, 69], [8, 67], [9, 66], [10, 67]].forEach(([b, m]) => nA(b, 'trumpet', m, 0.45));
+  [43, 38, 43, 38].forEach((r, j) => { nA(3 * j, 'tuba', r, 0.55); const ch = r === 43 ? [55, 59] : [54, 57]; for (const k of [1, 2]) ch.forEach(m => nA(3 * j + k, 'trombone', m, 0.2)); });
+  for (const h of [1.5, 2.9, 3.6]) { N(h, 'trumpet', 81, 0.3); }               // hiccups
+  for (let i = 0; i < 4; i++) N(0.15 + i * 1.0, 'buzz', 0, 0.22);
+  N(3.7, 'buzz', 3, 0.5); N(4.05, 'buzz', 5, 0.65);
+  N(4.4, 'HUSH');
+  N(4.4, 'timp', 0, 0.85); N(4.4, 'kick', 0, 0.9); N(4.4, 'cork', -6, 0.75); N(4.4, 'snare', 0, 0.35); N(4.43, 'tamb', 0, 0.4);
+  for (let i = 0; i <= 21; i++) N(4.65 + i * 0.058, 'trombone', 62 - i, 0.28);   // squeak down the glass
+  N(5.95, 'cork', 4, 0.6);
+  for (const t of [6.3, 6.45, 6.6]) N(t, 'tamb', 0, 0.35); N(6.3, 'roll', 0, 0.22);
+  N(7.0, 'tri', 0, 0.3); N(7.25, 'tri', 4, 0.28); N(7.5, 'tri', 7, 0.26);
+  N(7.6, 'whoosh', 0, 0.5);
+  // part B: the waltz again, quicker and proud
+  const T1 = 8.0, B2 = 0.458;
+  [[0, 74], [1, 76], [2, 78], [3, 79], [4, 81], [5, 79]].forEach(([b, m]) => N(T1 + b * B2, 'trumpet', m, 0.45));
+  [43, 38].forEach((r, j) => { N(T1 + 3 * j * B2, 'tuba', r, 0.55); const ch = r === 43 ? [55, 59] : [54, 57]; for (const k of [1, 2]) ch.forEach(m => N(T1 + (3 * j + k) * B2, 'trombone', m, 0.2)); });
+  N(8.1, 'buzz', 0, 0.3); N(9.1, 'buzz', 1, 0.3);
+  for (let i = 0; i <= 10; i++) N(9.5 + i * 0.05, 'trombone', 46 + i, 0.2);   // heave it straight
+  N(10.35, 'buzz', 4, 0.5);
+  [67, 71, 74, 79].forEach(m => N(SLAP, 'trumpet', m, 0.42)); [55, 59].forEach(m => N(SLAP, 'trombone', m, 0.4)); N(SLAP, 'tuba', 43, 0.7);
+  N(SLAP, 'crash', 0, 0.6); N(SLAP, 'kick', 0, 0.85); N(SLAP, 'timp', 0, 0.5);
+  N(11.1, 'tri', 0, 0.28); N(11.45, 'trumpet', 81, 0.25);
+
+  const P = new V3(), prevP = new V3(-3.4, 0.75, 0);
+  let fired = { drops: 0 };
+  function pilotAt(t) {
+    if (t < 3.65) {
+      const x = -2.9 + 3.1 * seg(t, 0.25, 2.4);
+      const y = 0.45 + 0.2 * Math.sin(t * 3.1) - 0.35 * bump(t - 1.5, 0.4) - 0.35 * bump(t - 2.9, 0.4);
+      return new V3(x, y, 0);
+    }
+    if (t < 4.4) { const a = pilotAt(3.649), u = lin(t, 3.65, 4.4), e = u * u; const p = a.clone().lerp(new V3(0, -0.1, 6.75), e); p.x += 0.3 * Math.sin(t * 9) * (1 - u); return p; }
+    if (t < 5.95) return new V3(0, -0.1 - 0.3 * seg(t, 4.6, 5.9), 6.75);
+    if (t < 6.3) { const u = seg(t, 5.95, 6.3); return new V3(0, -0.4 + 0.7 * u, 6.75 - 3.75 * u); }
+    if (t < 7.6) return new V3(0, 0.3, 3.0);
+    if (t < 8.0) { const u = lin(t, 7.6, 8.0); return new V3(-4.5 * u * u, 0.3 + 0.5 * u, 3.0 - 3.0 * u); }
+    if (t < 10.2) { const u = seg(t, 8.0, 9.4); return new V3(-4.2 + 4.9 * u, 1.45 + 0.1 * Math.sin(t * 3), 0); }
+    const u = seg(t, 10.2, SLAP); return new V3(0.7 + 1.5 * u, 1.45 + 3.5 * u * u, 0);   // lets go and zooms off the top
+  }
+  function update(t) {
+    for (const c of clouds) { c.position.x += 0; c.material.opacity = 1 - seg(t, 10.4, SLAP); }
+    for (const c of clouds) c.position.x = c.userData.x0 === undefined ? (c.userData.x0 = c.position.x) : c.userData.x0 + c.userData.v * t;
+    sunGlow.material.opacity = 1 - seg(t, 10.4, SLAP);
+    curtain.material.opacity = seg(t, 10.4, SLAP);
+    P.copy(pilotAt(t));
+    const vx = (P.x - pilotAt(Math.max(0, t - 0.05)).x) / 0.05;
+    pilot.g.position.copy(P);
+    pilot.flap(t, 30, 0.6);
+    // attitude: rolls like a drunk; turns its foam to us for the dive; squashed flat on the glass
+    let rx = 0, ry = 0.25 * Math.sin(t * 1.7), rz = 0.28 * Math.sin(t * 2.3) - 0.06 * vx;
+    let sx = PS, sy = PS, sz = PS;
+    if (t > 3.6 && t < 4.4) rx = 1.25 * seg(t, 3.6, 4.1);
+    if (t >= 4.4 && t < 5.95) { rx = 1.25; ry = 0; rz = 0; const q = springy(lin(t, 4.4, 4.6)); sx = sy = PS * (1 + 0.25 * q); sz = PS * (1 - 0.6 * q); }
+    if (t >= 5.95 && t < 6.3) rx = 1.25 * (1 - seg(t, 5.95, 6.3));
+    if (t >= 6.3 && t < 6.9) rz = 0.55 * Math.sin(t * 45) * (1 - lin(t, 6.3, 6.9));
+    if (t >= 6.9 && t < 7.6) rz = 0.2 * Math.sin(t * 5);
+    if (t >= 10.2) rx = 0.6 * seg(t, 10.2, SLAP);
+    for (const h of [1.5, 2.9, 3.6, 11.45]) { const b = bump(t - h, 0.25); sy *= 1 + 0.25 * b; rz += 0.3 * b; }
+    pilot.g.rotation.set(rx, ry, rz); pilot.g.scale.set(sx, sy, sz);
+    pilot.g.visible = t < SLAP;
+    // the K swings on its rope (until it flies off with the pilot at 7.6)
+    const attach = P.clone().add(new V3(0, 0.02, 0));
+    const swing = 0.3 * Math.sin(t * 2.4) - 0.12 * clamp(vx, -3, 3);
+    const trail = t > 3.65 && t < 6.3 ? -0.55 * seg(t, 3.65, 4.3) : 0;
+    const RL = 0.65, kTop = attach.clone().add(new V3(Math.sin(swing) * RL, -Math.cos(swing) * RL, trail));
+    K.g.position.copy(kTop); K.g.rotation.set(0, 0.2 * Math.sin(t * 1.3), swing);
+    K.g.visible = t < 8.0;
+    rope.visible = K.g.visible; if (rope.visible) rodBetween(rope, attach, kTop);
+    $('presents').style.top = '68%';
+    $('presents').style.opacity = (t > 2.1 && t < 3.55) ? 1 : 0;
+    // the splat on the glass
+    const on = t >= 4.4 && t < 7.2;
+    splat.style.display = on ? 'block' : 'none';
+    if (on) {
+      const fade = 1 - seg(t, 6.0, 7.1);
+      for (const b of blobs) { const q = springy(lin(t, 4.4 + b.delay, 4.62 + b.delay)); b.e.style.transform = `scale(${q})`; b.e.style.opacity = fade; }
+      for (const d of dripEls) { const q = clamp((t - 4.55) * 0.45 * d.rate, 0, 1); d.e.style.transform = `scaleY(${q})`; d.e.style.opacity = fade; }
+    }
+    // the camera jolts at the splat and the slap
+    const j = 0.05 * bump(t - 4.4, 0.25) + 0.03 * bump(t - SLAP, 0.2);
+    cam.position.set(j * Math.sin(t * 90), j * Math.cos(t * 77), 8);
+    // shaking off the foam, then seeing stars
+    if (t >= 6.3 && !fired.drops) { fired.drops = 1; drops.fire(6.3, new V3(0, 0.6, 3.2), 2.2, 0.3); }
+    drops.update(t);
+    for (let i = 0; i < 3; i++) { const s = stars[i], a = t * 6 + i * 2.094; s.visible = t > 6.9 && t < 7.65; s.position.set(P.x + Math.cos(a) * 0.3, P.y + 0.72 + Math.sin(a) * 0.08, P.z + Math.sin(a) * 0.3); }
+    // the logo on tow, crooked; heaved (nearly) straight; slapped on the screen
+    logo.visible = edge.visible = t > 7.95;
+    if (logo.visible) {
+      let tilt = -0.32 + 0.26 * springy(lin(t, 9.5, 10.15)) + 0.05 * Math.sin(t * 2.2) * (1 - seg(t, 9.5, 10.2));
+      const top = attach.clone().add(new V3(-0.1, -0.5, 0));
+      const size = 2.0;
+      const ctr = top.clone().add(new V3(Math.sin(tilt) * size / 2, -Math.cos(tilt) * size / 2, -0.02));
+      const u = seg(t, 10.2, SLAP);
+      const fin = new V3(0, 0, 8 - 1.6);
+      logo.position.copy(ctr).lerp(fin, u); logo.rotation.set(0, 0, tilt * (1 - u));
+      const hic = 1 + 0.05 * bump(t - 11.45, 0.3);
+      logo.scale.setScalar((size + (WL - size) * u) * hic);
+      edge.position.copy(logo.position).add(new V3(0, 0, -0.005)); edge.rotation.copy(logo.rotation); edge.scale.copy(logo.scale);
+      edge.material.opacity = 1 - seg(t, 10.45, SLAP);
+      logo.material.uniforms.op.value = 1;
+      logo.material.uniforms.sweep.value = -0.4 + lin(t, 10.9, 12.1) * 2.2;
+    }
+    if (t >= 10.2) rope.visible = false;
+  }
+  return { sc, cam, update, tune: L, END: 12.4 };
+}
+
+/* ---------------- the player ---------------- */
+let renderer = null, running = null, raf = 0;
+function sizeOf() { return { W: stage.clientWidth || innerWidth, H: stage.clientHeight || innerHeight }; }
+function ensureRenderer() {
+  if (renderer) return;
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  stage.prepend(renderer.domElement);
+}
+function play(v) {
+  ensureRenderer();
+  const { W, H } = sizeOf(); renderer.setSize(W, H);
+  $('splat').innerHTML = ''; $('splat').style.display = 'none';
+  const show = (v === 3 ? show3 : show1)(W, H);
+  show.cam.aspect = W / H; show.cam.updateProjectionMatrix();
+  const tune = show.tune.slice().sort((a, b) => a[0] - b[0]); let ti = 0;
+  stage.style.opacity = 1;
+  const t0 = performance.now(); let frames = 0, slow = 0, last = t0, leaving = false;
+  const st = { leave };
+  running = st;
+  function leave(skipped) {
+    if (leaving) return; leaving = true; cancelAnimationFrame(raf);
+    if (APP) { try { K_.stats(JSON.stringify({ v, frames, slow, skipped, secs: ((performance.now() - t0) / 1000).toFixed(1) })); } catch (e) { } if (skipped) try { K_.skip(); } catch (e) { } }
+    else if (skipped) WebSound.fade();
+    stage.style.opacity = 0;
+    setTimeout(() => { running = null; if (APP) K_.done(); else { WebSound.hush(); stage.style.opacity = 1; $('presents').style.opacity = 0; $('skip').style.opacity = 0; $('splat').style.display = 'none'; $('pick').hidden = false; } }, 320);
+  }
+  function frame(now) {
+    const t = AT >= 0 ? AT : (now - t0) / 1000;
+    const dt = (now - last) / 1000; last = now; frames++; if (dt > 0.034) slow++;
+    while (ti < tune.length && tune[ti][0] <= t) { const [, i, m, vol] = tune[ti++]; if (AT < 0) { if (i === 'HUSH') SND.hush(); else SND.note(i, m, vol); } }
+    show.update(t);
+    $('skip').style.opacity = (t > 0.6 && t < show.END - 0.6) ? 1 : 0;
+    renderer.render(show.sc, show.cam);
+    if (AT >= 0) { if (frames < 90) raf = requestAnimationFrame(frame); else window.__ready = true; return; }
+    if (t >= show.END) { leave(false); return; }
+    raf = requestAnimationFrame(frame);
+  }
+  if (CALM) { show.update(show.END - 0.3); renderer.render(show.sc, show.cam); setTimeout(() => leave(false), 1800); return; }
+  raf = requestAnimationFrame(frame);
+}
+stage.addEventListener('pointerdown', (e) => { if (running && !e.target.closest('#pick')) running.leave(true); });
+addEventListener('resize', () => { if (renderer) { const { W, H } = sizeOf(); renderer.setSize(W, H); } });
+const V = Q.has('v') ? parseInt(Q.get('v'), 10) : 0;
+if (APP || AT >= 0) play(V === 3 ? 3 : 1);
+else {
+  $('pick').hidden = false;
+  let loaded = null;
+  for (const b of document.querySelectorAll('#pick button')) b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (!loaded) loaded = WebSound.load();
+    await loaded; WebSound.reset();
+    $('pick').hidden = true; play(parseInt(b.dataset.v, 10));
+  });
+}
+</script>
+</body></html>

@@ -86,6 +86,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         const val RANGE_M = 3.5f          // close enough to catch
         const val DRAIN_PER_S = 0.35f     // slipping out drains it slowly
         const val WAIST = 1.0f            // never below 1 m above the floor
+        const val TROPHY_S = 15.5f        // the trophy turns while the finale plays (Music.finale is ~15.3 s)
         const val REACH_M = 1.0f          // the play area = where you walked, and 1 m around it
     }
 
@@ -176,6 +177,17 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     fun forgetMarker() { markerRel = null; learning = false; relocating = false }
     fun endRound() { ask = "over" }
     fun startShow() { ask = "show" }
+    /** fireworks all over the play area: false = after a round (~5 s), true = the game's finale (~15 s) */
+    fun celebrate(finale: Boolean) { fwAsk = if (finale) 2 else 1 }
+    @Volatile private var fwAsk = 0
+    private val fw = Fireworks().also { f ->
+        f.ear = object : Fireworks.Ear {
+            override fun launch(x: Float, y: Float, z: Float) { val p = panAt(x, y, z); snd.fwLaunch(p.first, p.second) }
+            override fun boom(x: Float, y: Float, z: Float, big: Boolean) { val p = panAt(x, y, z); snd.fwBoom(p.first, (p.second * 1.4f).coerceAtMost(1f), big) }
+            override fun crackle(x: Float, y: Float, z: Float) { val p = panAt(x, y, z); snd.fwCrackle(p.first, p.second) }
+        }
+        f.spot = { inView -> fwSpot(inView) }
+    }
     fun idle() { ask = "idle" }
 
     fun resume(): Boolean {
@@ -296,6 +308,16 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                 Mode.SHOW -> if (ap != null) { showStep(dt); drawFlies(cam.pose, haveDepth); drawPoints(dt) }
                 else -> { aimFill = 0f; aimState = 0 }
             }
+            if (ap != null && !relocating) {
+                val k = fwAsk
+                if (k != 0) {
+                    fwAsk = 0
+                    fw.floorY = floorY; fw.topY = if (ceilY.isNaN()) floorY + 2.45f else ceilY - 0.15f
+                    if (k == 2) fw.finale() else fw.round()
+                    Diary.note(if (k == 2) "FINALE fireworks started" else "CELEBRATION fireworks started")
+                }
+                if (fw.busy) { fw.step(dt); drawFireworks() }
+            }
             buzzStep()
         } catch (e: Exception) {
             Diary.note("frame error: ${e.javaClass.simpleName} ${e.message}")
@@ -367,7 +389,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                 path.clear(); floorPts.clear(); floorY = Float.NaN; ceilY = Float.NaN; hull = emptyList(); zone = emptyList(); walked = 0f
                 mode = Mode.SCAN; Diary.note("scan started")
             }
-            "wait" -> { finishZone(); flies.clear(); parts.clear(); mode = Mode.WAIT; Diary.note("waiting for the round (nothing on screen)") }
+            "wait" -> { finishZone(); flies.clear(); parts.clear(); fw.stop(); mode = Mode.WAIT; Diary.note("waiting for the round (nothing on screen)") }
             "round" -> { newRound(); mode = Mode.ROUND }
             "scanround" -> { finishZone(); parts.clear(); newRound(); mode = Mode.ROUND }
             "scanresume" -> {
@@ -387,7 +409,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
             }
             "show" -> { trophy = false; newShow(); mode = Mode.SHOW }
             "trophy" -> { trophy = true; newTrophy(); mode = Mode.SHOW }
-            "idle" -> { mode = Mode.IDLE; flies.clear(); parts.clear() }
+            "idle" -> { mode = Mode.IDLE; flies.clear(); parts.clear(); fw.stop() }
         }
     }
 
@@ -806,7 +828,8 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         }
         Diary.note("SHOW curtain call started")
     }
-    /** the game's end: ONE big trophy beerfly (all-gold glow), turning slowly in front of the player, 8 s */
+    /** the game's end: ONE big trophy beerfly (all-gold glow), turning slowly in front of the player while the finale's
+     *  fireworks go off all round the room (founder 2026-12-02: "the big one at the end"), TROPHY_S long */
     private fun newTrophy() {
         flies.clear(); parts.clear(); showT = 0f; lineSaid = false
         val hs = hyp(fwdL[0], fwdL[2]).coerceAtLeast(0.05f)
@@ -819,13 +842,13 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     private fun trophyStep(dt: Float) {
         showT += dt
         val f = flies.firstOrNull() ?: return
-        f.t += dt; f.fade = (showT / 0.8f).coerceAtMost(1f) * (if (showT > 7.2f) (8f - showT) / 0.8f else 1f)
+        f.t += dt; f.fade = (showT / 0.8f).coerceAtMost(1f) * (if (showT > TROPHY_S - 0.8f) (TROPHY_S - showT) / 0.8f else 1f)
         f.yaw += dt * 50f; f.pitch = 6f * sin(showT * 1.3f); f.roll = 5f * sin(showT * 0.9f)
         f.prev.fill(0f); f.vel.fill(0f)
         body(f, dt)
         if (showT % 0.25f < dt) sparkle(f.pos, 6)
         if (!lineSaid && showT > 1f) { lineSaid = true; ui.showLine(); babble(f, Sound.Mood.HAPPY, force = true) }
-        if (showT > 8f) { mode = Mode.IDLE; flies.clear(); Diary.note("TROPHY ended"); ui.showDone() }
+        if (showT > TROPHY_S) { mode = Mode.IDLE; flies.clear(); Diary.note("TROPHY ended"); ui.showDone() }
     }
     private fun slot(i: Int, out: FloatArray) {
         val x = -1.35f + i * 0.3f; val bow = 0.25f * (x / 1.35f) * (x / 1.35f)
@@ -1092,6 +1115,46 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     }
 
     // ------------------------------------------------------------------ geometry helpers
+    // ------------------------------------------------------------------ fireworks
+    /** where a rocket goes up from: a walked spot (in front of the player when inView), 0.4 m or more away from the player */
+    private fun fwSpot(inView: Boolean): FloatArray {
+        val hs = hyp(fwdL[0], fwdL[2]).coerceAtLeast(0.05f); val fx = fwdL[0] / hs; val fz = fwdL[2] / hs
+        val pts = if (walkedZone.isNotEmpty()) walkedZone else listOf(centre())
+        repeat(30) {
+            val wp = pts.random()
+            val x = wp[0] + (Random.nextFloat() * 2f - 1f) * REACH_M * 0.8f; val z = wp[1] + (Random.nextFloat() * 2f - 1f) * REACH_M * 0.8f
+            val dx = x - eyeL[0]; val dz = z - eyeL[2]; val d = hyp(dx, dz)
+            if (d < 0.6f) return@repeat
+            if (!inView || (dx * fx + dz * fz) / d > 0.55f) return floatArrayOf(x, z)
+        }
+        // nothing walked in front: put it 1.5-3 m ahead anyway
+        val d = 1.5f + Random.nextFloat() * 1.5f; val side = (Random.nextFloat() - 0.5f) * 1.6f
+        return floatArrayOf(eyeL[0] + fx * d - fz * side, eyeL[2] + fz * d + fx * side)
+    }
+    /** left/right and loudness of a sound at a point of the room (anchor space) */
+    private fun panAt(x: Float, y: Float, z: Float): Pair<Float, Float> {
+        val w = FloatArray(4); Matrix.multiplyMV(w, 0, anchorM, 0, floatArrayOf(x, y, z, 1f), 0)
+        val v = FloatArray(4); Matrix.multiplyMV(v, 0, viewM, 0, w, 0)
+        val d = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).coerceAtLeast(0.3f)
+        return (v[0] / d).coerceIn(-1f, 1f) to (1.6f / d).coerceIn(0.25f, 1f)
+    }
+    private fun drawFireworks() {
+        val count = fw.fill(); if (count == 0) return
+        GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)   // light adds up: a glow
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glUseProgram(ptsProg)
+        GLES20.glUniformMatrix4fv(u(ptsProg, "uVP"), 1, false, vpA, 0)
+        GLES20.glUniform1f(u(ptsProg, "uPx"), proj[5] * h / 2f)
+        val b = fw.buf
+        val ap = GLES20.glGetAttribLocation(ptsProg, "p"); val ac = GLES20.glGetAttribLocation(ptsProg, "c"); val asz = GLES20.glGetAttribLocation(ptsProg, "s")
+        b.position(0); GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 32, b); GLES20.glEnableVertexAttribArray(ap)
+        b.position(3); GLES20.glVertexAttribPointer(ac, 4, GLES20.GL_FLOAT, false, 32, b); GLES20.glEnableVertexAttribArray(ac)
+        b.position(7); GLES20.glVertexAttribPointer(asz, 1, GLES20.GL_FLOAT, false, 32, b); GLES20.glEnableVertexAttribArray(asz)
+        GLES20.glDrawArrays(GLES20.GL_POINTS, 0, count)
+        GLES20.glDisableVertexAttribArray(ap); GLES20.glDisableVertexAttribArray(ac); GLES20.glDisableVertexAttribArray(asz)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
     private fun randomPoint(out: FloatArray) {
         val xs = zone.map { it[0] }; val zs = zone.map { it[1] }
         if (xs.isEmpty()) { out[0] = eyeL[0]; out[1] = eyeL[1]; out[2] = eyeL[2]; return }

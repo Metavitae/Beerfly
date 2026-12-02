@@ -12,3 +12,8 @@
 | shared/hat_1.ogg | Sonic Pi sample set (freesound.org uploaders, collected by Sonic Pi) | https://raw.githubusercontent.com/sonic-pi-net/sonic-pi/main/etc/samples/drum_cymbal_closed.flac | CC0 1.0 | 2026-11-03 |
 | jazz/ride_1.ogg | Sonic Pi sample set (freesound.org uploaders, collected by Sonic Pi) | https://raw.githubusercontent.com/sonic-pi-net/sonic-pi/main/etc/samples/drum_cymbal_soft.flac | CC0 1.0 | 2026-11-03 |
 | shared/clap_1.ogg | FreePats World Percussion | https://freepats.zenvoid.org/Percussion/world-and-rare-percussion.html | CC0 1.0 | 2026-11-03 |
+
+## Celebrations (added 2026-12-02)
+| crowd_round.ogg | "Short Crowd Cheer" by qubodup, Freesound 182571 | https://freesound.org/people/qubodup/sounds/182571/ | CC0 1.0 | 2026-12-02 (first 5 s, levelled) |
+| crowd_big.ogg | "cheering and clapping crowd 2" by AlaskaRobotics, Freesound 221567 | https://freesound.org/people/AlaskaRobotics/sounds/221567/ | CC0 1.0 | 2026-12-02 (levelled) |
+The round fanfare and the finale march are original tunes, played on the brass and percussion in intro/snd (below). Firework sounds are made in code (Sound.kt).

@@ -7,12 +7,12 @@ android {
     namespace = "com.metavitae.beerfly"
     compileSdk = 34
     defaultConfig {
-        // Beerfly Lab 0.1: one phone (the 8T), one player, one round. Question: is catching beerflies fun?
+        // Beerfly Lab 0.2: one phone (the 8T), one player, ten rounds (fewer, faster, a new wing type each round).
         applicationId = "com.metavitae.beerfly"
         minSdk = 29
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
     }
     // Test-only key (not a release key) kept in the repo so every CI build installs over the last one.
     signingConfigs {

@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
             if (!scanOk) { sub.text = say("Walk a little more first (at least 1.5 m²)", "Camina un poco más primero (al menos 1.5 m²)"); return@btn }
             Diary.note("scan done by the player"); waitPhase()
         }.apply { tag = "done"; alpha = 0.45f }, wide(0, 0))
-        bar.addView(btn(say("Back", "Atrás"), quiet = true) { gl?.idle(); setupCard(2) }, wide(8, 0))
+        bar.addView(btn(say("Back", "Atrás"), quiet = true) { gl?.idle(); newGame(); setupCard(2) }, wide(8, 0))
     }
 
     override fun scan(areaM2: Float, walkedM: Float, floorFound: Boolean) = ui.post {
@@ -242,13 +242,19 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     }
 
     // ------------------------------------------------------------------ the round
+    /** the game: rounds 1-10 (founder Dec 2: "1 and 2"); totals across the rounds */
+    private var roundNo = 1; private var gameCaught = 0; private var gameOffered = 0; private var gameSecs = 0L
+    private var endKind = "curtain"
+    private val wingNames = listOf("Moth", "Butterfly", "Lacewing", "Bee", "Cicada", "Mayfly", "Hummingbird", "Swallow", "Dragonfly", "Hornet-jet")
+    private fun newGame() { roundNo = 1; gameCaught = 0; gameOffered = 0; gameSecs = 0L }
+
     private fun launch() {
         val g = gl ?: return
         phase = "round"
         snd.launch(); vibrate(longArrayOf(0, 500))
-        g.startRound()
+        g.startRound(roundNo)
         roundStartedAt = SystemClock.uptimeMillis(); roundEndsAt = roundStartedAt + roundMin * 60_000L
-        Diary.note("LAUNCH · $roundMin min · app ${if (resumed) "open" else "in the background"}")
+        Diary.note("LAUNCH round $roundNo · $roundMin min · app ${if (resumed) "open" else "in the background"}")
         hud.showAim = true; hud.poke()
         topBox.visibility = View.VISIBLE
         bar.removeAllViews()
@@ -259,7 +265,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         val g = gl ?: return
         if (phase != "round") return
         val left = ((roundEndsAt - SystemClock.uptimeMillis()) / 1000).coerceAtLeast(0)
-        message(say("Caught %d of %d", "Atrapados %d de %d").format(g.caughtCount, FlyGL.COUNT), String.format(Locale.US, "%d:%02d", left / 60, left % 60))
+        message(say("Round %d · caught %d of %d", "Ronda %d · atrapados %d de %d").format(roundNo, g.caughtCount, g.roundCount), String.format(Locale.US, "%d:%02d", left / 60, left % 60))
         if (left <= 0) { endRound(say("Time's up", "Se acabó el tiempo")); return }
         timer.postDelayed({ clock() }, 250)
     }
@@ -276,7 +282,8 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         phase = "score"; hud.showAim = false
         g.endRound()
         val secs = (SystemClock.uptimeMillis() - roundStartedAt) / 1000
-        Diary.note("round ended: $why · ${g.caughtCount} of ${FlyGL.COUNT} · $secs s")
+        gameCaught += g.caughtCount; gameOffered += g.roundCount; gameSecs += secs
+        Diary.note("round $roundNo ended: $why · ${g.caughtCount} of ${g.roundCount} · $secs s · game so far $gameCaught of $gameOffered")
         message(why, "")
         // a moment for the last ones to fly off (and a last catch to land), then the scoreboard
         timer.postDelayed({ scoreboard(why, secs) }, 1800)
@@ -287,40 +294,62 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         topBox.visibility = View.GONE
         card.removeAllViews(); card.visibility = View.VISIBLE
         card.addView(small(why), wide(0, 6))
-        card.addView(text(say("Scoreboard", "Marcador"), 30f, true).apply { setTextColor(GOLD) }, wide(0, 18))
-        val line = "${g.playerName}  ·  ${g.caughtCount} / ${FlyGL.COUNT}  ·  ${secs / 60}:${String.format(Locale.US, "%02d", secs % 60)}"
+        val last = roundNo >= 10
+        card.addView(text(if (last) say("Final scoreboard", "Marcador final") else say("Round %d of 10", "Ronda %d de 10").format(roundNo), 30f, true).apply { setTextColor(GOLD) }, wide(0, 18))
+        val line = "${g.playerName}  ·  ${g.caughtCount} / ${g.roundCount}  ·  ${secs / 60}:${String.format(Locale.US, "%02d", secs % 60)}"
         card.addView(text(line, 22f, true), wide(0, 6))
         card.addView(text(say("missed aims %d · dodges %d", "apuntadas fallidas %d · esquivadas %d").format(g.misses, g.dodges), 15f, false).apply { alpha = 0.8f }, wide(0, 24))
-        Diary.note("SCOREBOARD $line · misses ${g.misses} · dodges ${g.dodges}")
-        card.addView(btn(say("Curtain call", "Despedida"), primary = true) { curtain() }, wide(0, 0))
-        // it plays by itself after a few seconds
-        timer.postDelayed({ if (phase == "score") curtain() }, 6000)
+        card.addView(text(say("Game so far: %d of %d", "Juego hasta ahora: %d de %d").format(gameCaught, gameOffered), 18f, true), wide(0, 20))
+        Diary.note("SCOREBOARD round $roundNo · $line · misses ${g.misses} · dodges ${g.dodges} · game $gameCaught of $gameOffered")
+        if (last) {
+            card.addView(btn(say("The trophy", "El trofeo"), primary = true) { trophy() }, wide(0, 0))
+            timer.postDelayed({ if (phase == "score") trophy() }, 6000)
+        } else {
+            val nx = roundNo + 1
+            card.addView(small(say("Next: round %d · %d beerflies · %s wings · faster", "Sigue: ronda %d · %d beerflies · alas %s · más rápidas").format(nx, 11 - nx, wingNames[nx - 1])), wide(0, 12))
+            card.addView(btn(say("Next round", "Siguiente ronda"), primary = true) { nextRound() }, wide(0, 10))
+            card.addView(btn(say("Stop the game here", "Terminar el juego aquí"), quiet = true) { Diary.note("game stopped after round $roundNo"); roundNo = 10; endKind = "curtain"; curtain() }, wide(0, 0))
+        }
     }
 
-    // ------------------------------------------------------------------ the end show: "Curtain call"
-    private fun curtain() {
+    private fun nextRound() {
+        if (phase != "score") return
+        roundNo++; Diary.note("next round: $roundNo")
+        card.visibility = View.GONE; waitPhase()
+    }
+
+    // ------------------------------------------------------------------ the game's end: the trophy beerfly, then the "Curtain call"
+    private fun trophy() {
         val g = gl ?: return
         if (phase != "score") return
-        phase = "show"; card.visibility = View.GONE; topBox.visibility = View.GONE
+        phase = "show"; endKind = "trophy"; card.visibility = View.GONE; topBox.visibility = View.GONE
+        snd.chime(); g.startTrophy()
+    }
+    private fun curtain() {
+        val g = gl ?: return
+        if (phase != "score" && phase != "show") return
+        phase = "show"; endKind = "curtain"; card.visibility = View.GONE; topBox.visibility = View.GONE
         g.startShow(); music?.play()
     }
     override fun showLine() = ui.post {
-        big.text = say("Until the next round!", "¡Hasta la próxima ronda!")
+        big.text = if (endKind == "trophy") "${gl?.playerName ?: ""}\n" + say("%d of %d caught", "%d de %d atrapados").format(gameCaught, gameOffered)
+                   else say("Until the next game!", "¡Hasta el próximo juego!")
         big.alpha = 0f; big.visibility = View.VISIBLE; big.animate().alpha(1f).setDuration(400).start()
     }.let { }
     override fun showDone() = ui.post {
         big.animate().alpha(0f).setDuration(300).withEndAction { big.visibility = View.GONE }.start()
-        endCard()
+        if (endKind == "trophy") curtain() else endCard()
     }.let { }
 
     private fun endCard() {
         phase = "end"
         card.removeAllViews(); card.visibility = View.VISIBLE
-        card.addView(text(say("That was Lab 0.1", "Eso fue el Lab 0.1"), 26f, true), wide(0, 8))
-        card.addView(text(say("Was catching beerflies fun? Tell CC what you felt.", "¿Fue divertido atrapar beerflies? Cuéntale a CC qué sentiste."), 16f, false), wide(0, 22))
-        card.addView(btn(say("Play again (same room)", "Jugar otra vez (mismo cuarto)"), primary = true) { Diary.note("play again, same room"); card.visibility = View.GONE; waitPhase() }, wide(0, 10))
-        card.addView(btn(say("New room", "Cuarto nuevo")) { Diary.note("new room"); scanPhase() }, wide(0, 10))
-        card.addView(btn(say("Change the round", "Cambiar la ronda"), quiet = true) { gl?.idle(); setupCard(2) }, wide(6, 0))
+        Diary.note("GAME over · $gameCaught of $gameOffered caught · ${gameSecs / 60}:${String.format(Locale.US, "%02d", gameSecs % 60)} of rounds")
+        card.addView(text(say("Game over", "Fin del juego"), 26f, true), wide(0, 8))
+        card.addView(text(say("%d of %d beerflies caught", "%d de %d beerflies atrapadas").format(gameCaught, gameOffered), 18f, true).apply { setTextColor(GOLD) }, wide(0, 22))
+        card.addView(btn(say("New game (same room)", "Juego nuevo (mismo cuarto)"), primary = true) { Diary.note("new game, same room"); newGame(); card.visibility = View.GONE; waitPhase() }, wide(0, 10))
+        card.addView(btn(say("New room", "Cuarto nuevo")) { Diary.note("new room"); newGame(); scanPhase() }, wide(0, 10))
+        card.addView(btn(say("Change the round", "Cambiar la ronda"), quiet = true) { gl?.idle(); newGame(); setupCard(2) }, wide(6, 0))
     }
 
     private fun stopAll() {

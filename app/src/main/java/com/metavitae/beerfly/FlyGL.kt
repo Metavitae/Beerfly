@@ -78,7 +78,6 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         const val COUNT = 10
         const val SIZE = 0.17f            // a mug about 17 cm tall
         const val RANGE_M = 3.5f          // close enough to catch
-        const val FILL_S = 0.6f           // round 1: about 0.6 s to fill the ring
         const val DRAIN_PER_S = 0.35f     // slipping out drains it slowly
         const val WAIST = 1.0f            // never below 1 m above the floor
         const val REACH_M = 1.0f          // the play area = where you walked, and 1 m around it
@@ -116,8 +115,15 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     private var bandLo = 0f; private var bandHi = 0f
     val areaM2 get() = area(hull)
 
-    // ---- the round
+    // ---- the round (rounds 1-10: fewer, faster, a new wing type each round)
     val flies = ArrayList<Fly>()
+    @Volatile var roundNo = 1; private set
+    /** how many beerflies this round: 11 - round (one player = one group of five) */
+    val roundCount get() = (11 - roundNo).coerceAtLeast(1)
+    private val wt get() = Mesh.WINGS[(roundNo - 1).coerceIn(0, 9)]
+    /** about 0.6 s to fill the ring in round 1, up to about 1.5 s in round 10 */
+    private var fillS = 0.6f
+    private var trophy = false
     private var roundT = 0f
     private var aimId = -1; private var lastAimReport = 0f
     var misses = 0; private set
@@ -129,7 +135,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     private var camProg = 0; private var beerProg = 0; private var foamProg = 0; private var glassProg = 0; private var wingProg = 0; private var ptsProg = 0
     private val loc = HashMap<Int, HashMap<String, Int>>()
     private class Part(val data: FloatArray) { var vbo = 0; val verts get() = data.size / Mesh.STRIDE }
-    private val glass = Part(Mesh.glass()); private val beer = Part(Mesh.beer()); private val foam = Part(Mesh.foam()); private val wing = Part(Mesh.wing())
+    private val glass = Part(Mesh.glass()); private val beer = Part(Mesh.beer()); private val foam = Part(Mesh.foam()); private val wings = List(10) { Part(Mesh.wing(it)) }
     private var w = 1; private var h = 1; @Volatile private var geoSet = false
     private val quad = buf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); private val camUvBuf = buf(FloatArray(8)); private val camUv = FloatArray(8)
     private val viewM = FloatArray(16); private val proj = FloatArray(16); private val vp = FloatArray(16); private val vpA = FloatArray(16)
@@ -142,7 +148,8 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     @Volatile private var ask: String? = null
     fun startScan() { ask = "scan" }
     fun startWait() { ask = "wait" }
-    fun startRound() { ask = "round" }
+    fun startRound(r: Int) { roundNo = r.coerceIn(1, 10); ask = "round" }
+    fun startTrophy() { ask = "trophy" }
     fun endRound() { ask = "over" }
     fun startShow() { ask = "show" }
     fun idle() { ask = "idle" }
@@ -192,13 +199,13 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         wingProg = program(vert, common + asset("shaders/wing.frag"), "wing")
         ptsProg = program(asset("shaders/pts.vert"), asset("shaders/pts.frag"), "points")
         loc.clear()
-        for (p in listOf(glass, beer, foam, wing)) {
+        for (p in listOf(glass, beer, foam) + wings) {
             val ids = IntArray(1); GLES20.glGenBuffers(1, ids, 0); p.vbo = ids[0]
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, p.data.size * 4, buf(p.data), GLES20.GL_STATIC_DRAW)
         }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        Diary.note("beerfly body: glass ${glass.verts / 3} · beer ${beer.verts / 3} · foam ${foam.verts / 3} · wing ${wing.verts / 3} triangles")
+        Diary.note("beerfly body: glass ${glass.verts / 3} · beer ${beer.verts / 3} · foam ${foam.verts / 3} · 10 wing types, ${wings.sumOf { it.verts } / 3} triangles")
     }
 
     override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) { w = width; h = height; GLES20.glViewport(0, 0, w, h); geoSet = false }
@@ -284,7 +291,8 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                 aimId = -1; aimFill = 0f; aimState = 0; mode = Mode.OVER
                 roundReport()
             }
-            "show" -> { newShow(); mode = Mode.SHOW }
+            "show" -> { trophy = false; newShow(); mode = Mode.SHOW }
+            "trophy" -> { trophy = true; newTrophy(); mode = Mode.SHOW }
             "idle" -> { mode = Mode.IDLE; flies.clear(); parts.clear() }
         }
     }
@@ -368,18 +376,21 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     private fun newRound() {
         flies.clear(); parts.clear(); caughtCount = 0; roundT = 0f; aimId = -1; aimFill = 0f; misses = 0; dodges = 0
         val ps = Pers.values()
-        for (i in 0 until COUNT) {
-            // round 1 = the slowest beerflies (0.5-0.9 m/s); the fastest third dodge the aim past half
-            val sp = 0.5f + 0.4f * Random.nextFloat()
-            val f = Fly(i + 1, ps[i % ps.size], sp, 1.4f + 1.2f * Random.nextFloat(), false)
+        val r = roundNo - 1
+        fillS = 0.6f + 0.1f * r
+        for (i in 0 until roundCount) {
+            // round 1 = the slowest (0.5-0.9 m/s) ... round 10 = the fastest (1.6-2.0 m/s) and most agile
+            val sp = 0.5f + 0.12f * r + 0.4f * Random.nextFloat()
+            val f = Fly(i + 1, ps[(i + r) % ps.size], sp, 1.4f + 0.35f * r + 1.2f * Random.nextFloat(), false)
             f.st = Fly.St.HIDDEN; f.wait = 0.2f + i * 0.35f + Random.nextFloat() * 0.3f
             randomPoint(f.pos); pickTarget(f)
             flies.add(f)
         }
         // founder test b1: no fast ones by chance, 0 dodges -> the fastest 3 of every 10 always dodge
-        val fastIds = flies.sortedByDescending { it.speed }.take(max(1, flies.size * 3 / 10)).map { it.id }.toSet()
+        // more of them dodge each round: 3 of 10 in round 1 ... all of them by round 10
+        val fastIds = flies.sortedByDescending { it.speed }.take(max(1, (flies.size * min(1f, 0.3f + 0.08f * r) + 0.5f).toInt())).map { it.id }.toSet()
         flies.replaceAll { f -> if (f.id in fastIds) Fly(f.id, f.pers, f.speed, f.agility, true).also { n -> f.pos.copyInto(n.pos); f.tgt.copyInto(n.tgt); n.wait = f.wait } else f }
-        Diary.note("ROUND started · ${flies.size} beerflies: " + flies.joinToString { "#${it.id} ${it.pers.en}${if (it.fast) " (fast)" else ""} %.2f m/s".format(it.speed) })
+        Diary.note("ROUND ${roundNo} started · wings ${wt.name} · ring %.1f s · ${flies.size} beerflies: ".format(fillS) + flies.joinToString { "#${it.id} ${it.pers.en}${if (it.fast) " (fast)" else ""} %.2f m/s".format(it.speed) })
         Diary.battery("round start")
     }
 
@@ -555,8 +566,9 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         f.yawRate += (dy / dt.coerceAtLeast(1e-3f) - f.yawRate) * min(1f, dt * 6f)
         // wings: the beat follows speed and agility (type 1 "Moth": slow, wide strokes)
         val nervous = if (f.pers == Pers.SHY && f.shyFleeT > 0f) 1.35f else 1f
-        f.beat = (4.5f + spd * 4f + f.agility * 0.6f) * nervous
-        f.wingAmp = if (f.pers == Pers.SHOWOFF) 52f else if (f.pers == Pers.SHY) 34f else 42f
+        // each round's wing type has its own stroke and beat (founder round 5: ten wings, each its own speed and agility)
+        f.beat = (wt.beat + spd * 4f + f.agility * 0.6f) * nervous
+        f.wingAmp = wt.amp * (if (f.pers == Pers.SHOWOFF) 1.2f else if (f.pers == Pers.SHY) 0.8f else 1f)
         f.wingPh += dt * f.beat * 2f * PI.toFloat()
         // the beer: a spring that lags behind the mug's moves (it tilts against the push, then sways back and forth)
         val ax = (f.vel[0] - f.prev[0]) / dt.coerceAtLeast(1e-3f); val az = (f.vel[2] - f.prev[2]) / dt.coerceAtLeast(1e-3f)
@@ -646,7 +658,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                 if (aimFill >= 0.3f) { misses++; flies.firstOrNull { it.id == aimId }?.let { it.misses++ }; Diary.note("aim switched from #$aimId (ring %.0f%%) to #${b.id}: ring reset".format(aimFill * 100)) }
                 aimId = b.id; aimFill = 0f; b.dodged = false
             }
-            aimFill += dt / FILL_S; b.aimSecs += dt
+            aimFill += dt / fillS; b.aimSecs += dt
             // past half, a fast one tries to dodge
             if (b.fast && !b.dodged && prevFill < 0.5f && aimFill >= 0.5f) {
                 b.dodged = true
@@ -700,11 +712,33 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         }
         Diary.note("SHOW curtain call started")
     }
+    /** the game's end: ONE big trophy beerfly (all-gold glow), turning slowly in front of the player, 8 s */
+    private fun newTrophy() {
+        flies.clear(); parts.clear(); showT = 0f; lineSaid = false
+        val hs = hyp(fwdL[0], fwdL[2]).coerceAtLeast(0.05f)
+        showF[0] = fwdL[0] / hs; showF[2] = fwdL[2] / hs
+        val f = Fly(200, Pers.SHOWOFF, 1f, 2f, false); f.st = Fly.St.FLY; f.fade = 0f; f.scale = 2.4f
+        f.pos[0] = eyeL[0] + showF[0] * 1.3f; f.pos[1] = eyeL[1] + 0.05f; f.pos[2] = eyeL[2] + showF[2] * 1.3f
+        flies.add(f)
+        Diary.note("TROPHY beerfly shown")
+    }
+    private fun trophyStep(dt: Float) {
+        showT += dt
+        val f = flies.firstOrNull() ?: return
+        f.t += dt; f.fade = (showT / 0.8f).coerceAtMost(1f) * (if (showT > 7.2f) (8f - showT) / 0.8f else 1f)
+        f.yaw += dt * 50f; f.pitch = 6f * sin(showT * 1.3f); f.roll = 5f * sin(showT * 0.9f)
+        f.prev.fill(0f); f.vel.fill(0f)
+        body(f, dt)
+        if (showT % 0.25f < dt) sparkle(f.pos, 6)
+        if (!lineSaid && showT > 1f) { lineSaid = true; ui.showLine(); babble(f, Sound.Mood.HAPPY, force = true) }
+        if (showT > 8f) { mode = Mode.IDLE; flies.clear(); Diary.note("TROPHY ended"); ui.showDone() }
+    }
     private fun slot(i: Int, out: FloatArray) {
         val x = -1.35f + i * 0.3f; val bow = 0.25f * (x / 1.35f) * (x / 1.35f)
         out[0] = showC[0] + showR[0] * x - showF[0] * bow; out[1] = showC[1]; out[2] = showC[2] + showR[2] * x - showF[2] * bow
     }
     private fun showStep(dt: Float) {
+        if (trophy) { trophyStep(dt); return }
         showT += dt
         val beat = Music.BEAT.toFloat()
         for (f in flies) {
@@ -878,7 +912,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         for (prog in intArrayOf(beerProg, foamProg, glassProg, wingProg)) common(prog, eye, haveDepth, time)
         for (f in live) {
             model(f, mM)
-            val glow = if (f.id == aimId && mode == Mode.ROUND) aimFill else 0f
+            val glow = if (trophy && mode == Mode.SHOW) 0.8f + 0.2f * sin(showT * 3f) else if (f.id == aimId && mode == Mode.ROUND) aimFill else 0f
             // 1 · beer and foam (solid)
             GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_CULL_FACE)
             part(beerProg, beer, mM, f, glow, slosh = true)
@@ -886,7 +920,10 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
             part(foamProg, foam, mM, f, glow, slosh = true)
             // 2 · the wings (see-through), flapping from hinges at the mug's upper sides
             GLES20.glDepthMask(false)
-            GLES20.glUseProgram(wingProg); GLES20.glUniform3f(u(wingProg, "uVein"), 0.42f, 0.27f, 0.10f)
+            val w0 = wt
+            GLES20.glUseProgram(wingProg); GLES20.glUniform3f(u(wingProg, "uVein"), w0.vein[0], w0.vein[1], w0.vein[2])
+            GLES20.glUniform3f(u(wingProg, "uFilm"), w0.film[0], w0.film[1], w0.film[2])
+            GLES20.glUniform1f(u(wingProg, "uBlur"), ((f.beat - 9f) / 10f).coerceIn(0f, 1f))
             for (side in intArrayOf(1, -1)) {
                 val sal = if (side == 1) f.saluteWing else 0f
                 val flap = 12f + f.wingAmp * sin(f.wingPh)
@@ -896,10 +933,10 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                 Matrix.translateM(mTmp, 0, 0.36f, 0.2f, 0.02f)
                 Matrix.rotateM(mTmp, 0, ang, 0f, 0f, 1f)
                 Matrix.rotateM(mTmp, 0, -8f * cos(f.wingPh), 0f, 1f, 0f)   // a little figure-eight in the stroke
-                Matrix.scaleM(mTmp, 0, 0.85f, 0.85f, 0.85f)
+                Matrix.scaleM(mTmp, 0, w0.size, w0.size, w0.size)
                 Matrix.multiplyMM(wM, 0, mM, 0, mTmp, 0)
                 GLES20.glUniform1f(u(wingProg, "uBend"), -0.12f * cos(f.wingPh - 0.6f) * (1f - sal))
-                part(wingProg, wing, wM, f, glow, slosh = false)
+                part(wingProg, wings[(roundNo - 1).coerceIn(0, 9)], wM, f, glow, slosh = false)
             }
             GLES20.glUniform1f(u(wingProg, "uBend"), 0f)
             // 3 · the glass: its far side first, then its near side

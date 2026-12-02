@@ -133,26 +133,40 @@ object Mesh {
     }
 
     /**
-     * Wing type 1 of 10, "Moth": broad, rounded, slow (round 1, the slowest beerflies).
-     * Flat in its own x-z plane: x = out from the hinge, z = toward the tail. A big forewing swept a little forward,
-     * a smaller round hindwing behind it, a soft notch between them.
+     * The ten wing types, one per round (founder round 5: "Each wing gives them a different speed or agility. So ten different
+     * wings are needed."). Round 1 = the slowest (Moth) ... round 10 = the fastest and most agile (Hornet-jet).
+     * Each: a forewing lobe and a hindwing lobe (reach, width in degrees, angle: 0 = straight out, + = toward the tail),
+     * the stroke (degrees), the beats a second at rest, vein and film colours, size.
      */
-    fun wing(): FloatArray {
+    class WingType(val name: String, val fore: Float, val foreS: Float, val foreAt: Float, val hind: Float, val hindS: Float, val hindAt: Float,
+                   val amp: Float, val beat: Float, val vein: FloatArray, val film: FloatArray, val size: Float)
+    val WINGS = listOf(
+        WingType("Moth", 1.00f, 36f, -18f, 0.66f, 26f, 48f, 42f, 4.5f, floatArrayOf(0.42f, 0.27f, 0.10f), floatArrayOf(0.92f, 0.96f, 1.0f), 0.85f),
+        WingType("Butterfly", 1.10f, 34f, -25f, 0.90f, 30f, 40f, 50f, 3.5f, floatArrayOf(0.15f, 0.08f, 0.05f), floatArrayOf(1.0f, 0.78f, 0.45f), 0.9f),
+        WingType("Lacewing", 1.15f, 14f, -10f, 1.00f, 12f, 14f, 40f, 6f, floatArrayOf(0.20f, 0.45f, 0.20f), floatArrayOf(0.85f, 1.0f, 0.85f), 0.85f),
+        WingType("Bee", 0.75f, 16f, -12f, 0.50f, 14f, 22f, 35f, 9f, floatArrayOf(0.35f, 0.20f, 0.05f), floatArrayOf(1.0f, 0.88f, 0.6f), 0.8f),
+        WingType("Cicada", 1.05f, 15f, -8f, 0.60f, 16f, 20f, 32f, 10f, floatArrayOf(0.05f, 0.05f, 0.04f), floatArrayOf(0.9f, 0.95f, 0.9f), 0.85f),
+        WingType("Mayfly", 1.00f, 22f, -35f, 0.35f, 18f, 30f, 45f, 7f, floatArrayOf(0.30f, 0.30f, 0.32f), floatArrayOf(0.96f, 0.96f, 1.0f), 0.85f),
+        WingType("Hummingbird", 1.00f, 10f, 5f, 0.0f, 10f, 40f, 60f, 14f, floatArrayOf(0.05f, 0.35f, 0.25f), floatArrayOf(0.55f, 1.0f, 0.75f), 0.8f),
+        WingType("Swallow", 1.10f, 12f, 25f, 0.50f, 14f, 60f, 38f, 9f, floatArrayOf(0.10f, 0.12f, 0.30f), floatArrayOf(0.75f, 0.82f, 1.0f), 0.85f),
+        WingType("Dragonfly", 1.20f, 8f, -6f, 1.15f, 8f, 12f, 30f, 12f, floatArrayOf(0.10f, 0.20f, 0.45f), floatArrayOf(0.7f, 0.88f, 1.0f), 0.9f),
+        WingType("Hornet-jet", 0.55f, 12f, 20f, 0.40f, 10f, 40f, 25f, 20f, floatArrayOf(0.45f, 0.12f, 0.05f), floatArrayOf(1.0f, 0.7f, 0.55f), 0.8f))
+
+    /** wing type [t] (0..9), flat in its own x-z plane: x = out from the hinge, z = toward the tail */
+    fun wing(t: Int = 0): FloatArray {
+        val wt = WINGS[t.coerceIn(0, WINGS.size - 1)]
         val b = B()
-        val n = 40; val rings = 4
+        val n = 48; val rings = 4
         fun g(x: Float, s: Float) = exp(-(x / s) * (x / s))
-        fun reach(phi: Float): Float {   // phi in degrees, 0 = straight out, + = toward the tail
-            val fore = 1.0f * g(phi + 18f, 36f); val hind = 0.66f * g(phi - 48f, 26f)
-            return max(fore, hind) * 0.95f + 0.1f
-        }
+        fun reach(phi: Float) = max(wt.fore * g(phi - wt.foreAt, wt.foreS), wt.hind * g(phi - wt.hindAt, wt.hindS)) * 0.95f + 0.06f
         val up = p(0f, 1f, 0f)
         for (i in 0 until n) {
-            val f0 = -80f + 160f * i / n; val f1 = -80f + 160f * (i + 1) / n
+            val f0 = -85f + 170f * i / n; val f1 = -85f + 170f * (i + 1) / n
             val r0 = reach(f0); val r1 = reach(f1)
             val d0 = Math.toRadians(f0.toDouble()); val d1 = Math.toRadians(f1.toDouble())
             for (k in 0 until rings) {
                 val a = k.toFloat() / rings; val bb = (k + 1).toFloat() / rings
-                fun pt(r: Float, d: Double, t: Float) = p((r * t * cos(d)).toFloat(), 0f, (r * t * sin(d)).toFloat())
+                fun pt(r: Float, d: Double, t2: Float) = p((r * t2 * cos(d)).toFloat(), 0f, (r * t2 * sin(d)).toFloat())
                 b.quad(pt(r0, d0, a), pt(r1, d1, a), pt(r1, d1, bb), pt(r0, d0, bb), up, up, up, up, a, a, bb, bb)
             }
         }

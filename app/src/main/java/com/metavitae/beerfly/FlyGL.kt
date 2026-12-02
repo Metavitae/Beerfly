@@ -258,7 +258,9 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
             cam.getViewMatrix(viewM, 0); cam.getProjectionMatrix(proj, 0, 0.05f, 60f)
             Matrix.multiplyMM(vp, 0, proj, 0, viewM, 0)
 
-            ask?.let { r -> ask = null; handle(r, cam.pose) }
+            // founder Dec 2 (0.2.2 rescan never started): a scan asked for while the phone is still finding its bearings
+            // (right after coming back to the app) waits until tracking is back, instead of failing and being lost
+            ask?.let { r -> if (r != "scan" || ok) { ask = null; handle(r, cam.pose) } }
             val ap = anchor?.pose
             if (ap != null) {
                 anchorPose = ap; ap.toMatrix(anchorM, 0)

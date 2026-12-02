@@ -416,7 +416,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     }
 
     override fun tracking(ok: Boolean, why: String) = ui.post {
-        if (phase == "scan" && !ok) sub.text = say("Move the phone slowly so it sees the room", "Mueve el teléfono despacio para que vea el cuarto")
+        if ((phase == "scan" || phase == "rescan") && !ok) sub.text = say("Move the phone slowly so it sees the room", "Mueve el teléfono despacio para que vea el cuarto")
     }.let { }
 
     // ------------------------------------------------------------------ the look: dark glass panels, golden accents

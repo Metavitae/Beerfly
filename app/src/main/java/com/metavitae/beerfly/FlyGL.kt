@@ -139,10 +139,12 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
 
     // ---- GL
     private var camTex = 0; private var depthTex = 0
-    private var camProg = 0; private var beerProg = 0; private var foamProg = 0; private var glassProg = 0; private var wingProg = 0; private var ptsProg = 0
+    private var shadowProg = 0; private var envTex = 0; private var camProg = 0; private var beerProg = 0; private var foamProg = 0; private var glassProg = 0; private var wingProg = 0; private var ptsProg = 0
     private val loc = HashMap<Int, HashMap<String, Int>>()
     private class Part(val data: FloatArray) { var vbo = 0; val verts get() = data.size / Mesh.STRIDE }
-    private val glass = Part(Mesh.glass()); private val beer = Part(Mesh.beer()); private val foam = Part(Mesh.foam()); private val wings = List(10) { Part(Mesh.wing(it)) }
+    private val glass = Part(Mesh.load(a, "glass")); private val beer = Part(Mesh.load(a, "beer")); private val foam = Part(Mesh.load(a, "foam")); private val wings = List(10) { Part(Mesh.load(a, "wing$it")) }
+    // the soft shadow under each one: a flat square on the floor (the shader rounds and blurs it)
+    private val shadowQuad = Part(floatArrayOf(-1f, 0f, -1f, 0f, 1f, 0f, 0f,  1f, 0f, -1f, 0f, 1f, 0f, 0f,  1f, 0f, 1f, 0f, 1f, 0f, 0f,  -1f, 0f, -1f, 0f, 1f, 0f, 0f,  1f, 0f, 1f, 0f, 1f, 0f, 0f,  -1f, 0f, 1f, 0f, 1f, 0f, 0f))
     private var w = 1; private var h = 1; @Volatile private var geoSet = false
     private val quad = buf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); private val camUvBuf = buf(FloatArray(8)); private val camUv = FloatArray(8)
     private val viewM = FloatArray(16); private val proj = FloatArray(16); private val vp = FloatArray(16); private val vpA = FloatArray(16)
@@ -198,7 +200,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                     c.focusMode = Config.FocusMode.AUTO
                     c.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
                     c.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
-                    c.lightEstimationMode = Config.LightEstimationMode.AMBIENT_INTENSITY
+                    c.lightEstimationMode = Config.LightEstimationMode.ENVIRONMENTAL_HDR
                     depthOn = s.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
                     c.depthMode = if (depthOn) Config.DepthMode.AUTOMATIC else Config.DepthMode.DISABLED
                     s.configure(c)
@@ -233,9 +235,17 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         foamProg = program(vert, common + asset("shaders/foam.frag"), "foam")
         glassProg = program(vert, common + asset("shaders/glass.frag"), "glass")
         wingProg = program(vert, common + asset("shaders/wing.frag"), "wing")
+        shadowProg = program(vert, common + asset("shaders/shadow.frag"), "shadow")
+        // the room all around (for reflections), filled from Google AR's light estimate
+        val et = IntArray(1); GLES20.glGenTextures(1, et, 0); envTex = et[0]; envOn = false
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_CUBE_MAP, envTex)
+        for (p in intArrayOf(GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_TEXTURE_MAG_FILTER)) GLES20.glTexParameteri(GLES20.GL_TEXTURE_CUBE_MAP, p, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_CUBE_MAP, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_CUBE_MAP, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_CUBE_MAP, 0)
         ptsProg = program(asset("shaders/pts.vert"), asset("shaders/pts.frag"), "points")
         loc.clear()
-        for (p in listOf(glass, beer, foam) + wings) {
+        for (p in listOf(glass, beer, foam, shadowQuad) + wings) {
             val ids = IntArray(1); GLES20.glGenBuffers(1, ids, 0); p.vbo = ids[0]
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, p.data.size * 4, buf(p.data), GLES20.GL_STATIC_DRAW)
@@ -413,13 +423,55 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         }
     }
 
+    // the room's real light (Google AR "environmental HDR"): where the main light is and its colour, the soft light
+    // from all around (spherical harmonics, 9 numbers per colour) and, now and then, a small picture of the room
+    // all around (a cube map) for the glass to reflect. Until it has a reading: a soft light from above.
+    private val sunDir = floatArrayOf(0.30f, 0.90f, 0.30f); private val sunCol = floatArrayOf(0.45f, 0.43f, 0.40f)
+    private val sh = FloatArray(27).also { it[0] = 0.62f; it[1] = 0.60f; it[2] = 0.56f; it[3] = 0.12f; it[4] = 0.12f; it[5] = 0.11f }
+    private var envOn = false; private var envGain = 1f; private var envFrame = 0; private var lightLogged = false
+    private val SH_K = floatArrayOf(0.282095f, -0.325735f, 0.325735f, -0.325735f, 0.273137f, -0.273137f, 0.078848f, -0.273137f, 0.136569f)
     private fun readLight(frame: Frame) {
         val le = frame.lightEstimate
         if (le.state != LightEstimate.State.VALID) return
-        val cc = FloatArray(4); le.getColorCorrection(cc, 0)
-        val mx = max(cc[0], max(cc[1], cc[2])).coerceAtLeast(0.01f)
-        val bright = (le.pixelIntensity / 0.45f).coerceIn(0.7f, 1.2f)
-        for (i in 0..2) light[i] += ((cc[i] / mx).coerceIn(0.8f, 1f) * bright - light[i]) * 0.1f
+        val k = 0.15f
+        val d = le.environmentalHdrMainLightDirection; val ci = le.environmentalHdrMainLightIntensity
+        for (i in 0..2) { sunDir[i] += (d[i] - sunDir[i]) * k; sunCol[i] += (ci[i] - sunCol[i]) * k }
+        val c = le.environmentalHdrAmbientSphericalHarmonics
+        for (i in 0 until 27) sh[i] += (c[i] * SH_K[i / 3] - sh[i]) * k
+        // one colour for the wings' film: the soft light from above, kept in a sensible range
+        for (i in 0..2) light[i] += ((sh[i] + sh[3 + i] * -1f + sunCol[i] * 0.3f).coerceIn(0.5f, 1.3f) - light[i]) * 0.1f
+        if (envFrame++ % 30 == 0) try {
+            val faces = le.acquireEnvironmentalHdrCubeMap()
+            try { uploadEnv(faces) } finally { faces.forEach { it.close() } }
+        } catch (e: Exception) { if (!lightLogged) Diary.note("LIGHT room picture failed: ${e.javaClass.simpleName}") }
+        if (!lightLogged) { lightLogged = true
+            Diary.note("LIGHT room's real light ON · main light from (%.2f, %.2f, %.2f) strength (%.2f, %.2f, %.2f) · all-around (%.2f, %.2f, %.2f) · room picture %s".format(
+                d[0], d[1], d[2], ci[0], ci[1], ci[2], c[0], c[1], c[2], if (envOn) "yes" else "no"))
+        }
+    }
+    /** the six faces of the room picture (half-floats, linear light) -> one cube texture (squared-root, scaled) */
+    private fun uploadEnv(faces: Array<android.media.Image>) {
+        if (faces.size < 6) return
+        val n = faces[0].width
+        val vals = Array(6) { FloatArray(n * n * 3) }; var peak = 0.01f
+        for (f in 0 until 6) {
+            val pl = faces[f].planes[0]; val b = pl.buffer.order(ByteOrder.nativeOrder()); val ps = pl.pixelStride; val rs = pl.rowStride
+            for (y in 0 until n) for (x in 0 until n) for (ch in 0..2) {
+                val v = android.util.Half.toFloat(b.getShort(y * rs + x * ps + ch * 2)).coerceAtLeast(0f)
+                vals[f][(y * n + x) * 3 + ch] = v; if (v > peak) peak = v
+            }
+        }
+        envGain = peak.coerceIn(0.05f, 16f)
+        val px = ByteBuffer.allocateDirect(n * n * 4)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_CUBE_MAP, envTex)
+        for (f in 0 until 6) {
+            px.position(0)
+            for (i in 0 until n * n) { for (ch in 0..2) px.put((sqrt(vals[f][i * 3 + ch] / envGain) * 255f).toInt().coerceIn(0, 255).toByte()); px.put(255.toByte()) }
+            px.position(0)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GLES20.GL_RGBA, n, n, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, px)
+        }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_CUBE_MAP, 0)
+        envOn = true
     }
 
     private var depthCopy: ByteArray? = null; private var depthW = 0; private var depthH = 0; private var depthStride = 0; private var depthFrame = 0
@@ -1025,8 +1077,9 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         if (live.isEmpty()) return
         GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT); GLES20.glEnable(GLES20.GL_DEPTH_TEST); GLES20.glDepthFunc(GLES20.GL_LEQUAL)
-        val time = SystemClock.uptimeMillis() % 1_000_000 / 1000f
-        for (prog in intArrayOf(beerProg, foamProg, glassProg, wingProg)) common(prog, eye, haveDepth, time)
+        val time = SystemClock.uptimeMillis() % 600_000 / 1000f
+        for (prog in intArrayOf(beerProg, foamProg, glassProg, wingProg, shadowProg)) common(prog, eye, haveDepth, time)
+        drawShadows(live)
         for (f in live) {
             model(f, mM)
             val glow = if (trophy && mode == Mode.SHOW) 0.8f + 0.2f * sin(showT * 3f) else if (f.id == aimId && mode == Mode.ROUND) aimFill else 0f
@@ -1057,13 +1110,38 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
             }
             GLES20.glUniform1f(u(wingProg, "uBend"), 0f)
             // 3 · the glass: its far side first, then its near side
-            GLES20.glEnable(GLES20.GL_CULL_FACE)
+            GLES20.glEnable(GLES20.GL_CULL_FACE); GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glUseProgram(glassProg); GLES20.glUniform1f(u(glassProg, "uCold"), 0.7f + 0.3f * ((f.id * 0.618f) % 1f))
+            GLES20.glUniform1f(u(glassProg, "uPx"), proj[5] * h / 2f * SIZE * f.scale)
             GLES20.glCullFace(GLES20.GL_FRONT); part(glassProg, glass, mM, f, glow, slosh = false)
             GLES20.glCullFace(GLES20.GL_BACK); part(glassProg, glass, mM, f, glow, slosh = false)
-            GLES20.glDisable(GLES20.GL_CULL_FACE)
+            GLES20.glDisable(GLES20.GL_CULL_FACE); GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         }
         GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_DEPTH_TEST); GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+    }
+
+    /** each beerfly's soft shadow on the floor, where the room's main light throws it; fainter and wider the higher it is */
+    private val sM = FloatArray(16); private val sT = FloatArray(16)
+    private fun drawShadows(live: List<Fly>) {
+        if (floorY.isNaN()) return
+        // the main light's direction in the room's own frame (the anchor's turn undone)
+        val r = anchorM; val ld = floatArrayOf(r[0] * sunDir[0] + r[1] * sunDir[1] + r[2] * sunDir[2], r[4] * sunDir[0] + r[5] * sunDir[1] + r[6] * sunDir[2], r[8] * sunDir[0] + r[9] * sunDir[1] + r[10] * sunDir[2])
+        val up = ld[1].coerceAtLeast(0.35f)
+        val sunShare = ((sunCol[0] + sunCol[1] + sunCol[2]) / (sunCol[0] + sunCol[1] + sunCol[2] + 3f * (sh[0] + sh[1] + sh[2]) / 3f + 0.01f)).coerceIn(0.2f, 0.9f)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST); GLES20.glDepthMask(false)
+        GLES20.glUseProgram(shadowProg)
+        for (f in live) {
+            val px = f.pos[0] + f.off[0]; val py = f.pos[1] + f.off[1]; val pz = f.pos[2] + f.off[2]
+            val hgt = (py - floorY).coerceAtLeast(0.05f); val t = hgt / up
+            val size = SIZE * f.scale * (0.55f + 0.35f * hgt)
+            Matrix.setIdentityM(sT, 0); Matrix.translateM(sT, 0, px - ld[0] * t * (if (ld[1] > 0.35f) 1f else 0f), floorY + 0.004f, pz - ld[2] * t * (if (ld[1] > 0.35f) 1f else 0f))
+            Matrix.scaleM(sT, 0, size, 1f, size)
+            Matrix.multiplyMM(sM, 0, anchorM, 0, sT, 0)
+            GLES20.glUniform1f(u(shadowProg, "uShadow"), (0.55f * sunShare * exp(-hgt * 0.8f)).coerceIn(0.05f, 0.45f))
+            part(shadowProg, shadowQuad, sM, f, 0f, slosh = false)
+        }
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST); GLES20.glDepthMask(true)
     }
 
     private fun common(prog: Int, eye: Pose, haveDepth: Boolean, time: Float) {
@@ -1076,6 +1154,14 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         GLES20.glUniform3f(u(prog, "uLight"), light[0], light[1], light[2])
         GLES20.glUniform1f(u(prog, "uDepthOn"), if (haveDepth && mode != Mode.SHOW) 1f else 0f)
         GLES20.glUniform1f(u(prog, "uTime"), time)
+        val sl = sqrt(sunDir[0] * sunDir[0] + sunDir[1] * sunDir[1] + sunDir[2] * sunDir[2]).coerceAtLeast(1e-4f)
+        GLES20.glUniform3f(u(prog, "uSunDir"), sunDir[0] / sl, sunDir[1] / sl, sunDir[2] / sl)
+        GLES20.glUniform3f(u(prog, "uSunCol"), sunCol[0], sunCol[1], sunCol[2])
+        GLES20.glUniform3fv(u(prog, "uSH"), 9, sh, 0)
+        GLES20.glUniform1f(u(prog, "uEnvOn"), if (envOn) 1f else 0f); GLES20.glUniform1f(u(prog, "uEnvGain"), envGain)
+        // the camera's turn (world -> camera directions), column by column as GL wants it
+        GLES20.glUniformMatrix3fv(u(prog, "uViewR"), 1, false, floatArrayOf(viewM[0], viewM[1], viewM[2], viewM[4], viewM[5], viewM[6], viewM[8], viewM[9], viewM[10]), 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE4); GLES20.glBindTexture(GLES20.GL_TEXTURE_CUBE_MAP, envTex); GLES20.glUniform1i(u(prog, "uEnv"), 4)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE2); GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, camTex); GLES20.glUniform1i(u(prog, "uCam"), 2)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE3); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, depthTex); GLES20.glUniform1i(u(prog, "uDepth"), 3)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -1089,6 +1175,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         GLES20.glUniform1f(u(prog, "uWaveT"), f.t + f.id)
         GLES20.glUniform1f(u(prog, "uFade"), f.fade)
         GLES20.glUniform1f(u(prog, "uGlow"), glow)
+        GLES20.glUniform1f(u(prog, "uSeed"), (f.id % 97).toFloat())
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, pt.vbo)
         val ap = GLES20.glGetAttribLocation(prog, "p"); val an = GLES20.glGetAttribLocation(prog, "n"); val ae = GLES20.glGetAttribLocation(prog, "e")
         GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, Mesh.STRIDE * 4, 0); GLES20.glEnableVertexAttribArray(ap)

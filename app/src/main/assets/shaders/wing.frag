@@ -18,6 +18,9 @@ void main(){
   vec3 film = mix(uFilm, iri, 0.4);
   float fr = pow(1.0 - c, 2.0);
   vec3 col = mix(film, uVein, veins) * uLight + uGlow * vec3(0.5, 0.35, 0.05);
+  // the room reflected on the film, and the main light's glint
+  vec3 R = reflect(-V, N);
+  col += outc(env(R) * fr * 0.35 + uSunCol * pow(max(dot(R, normalize(uSunDir)), 0.0), 60.0) * 0.5 * (1.0 - uBlur));
   float al = (0.18 + 0.4 * fr + 0.7 * veins * (1.0 - 0.6 * uBlur)) * (1.0 - 0.45 * uBlur) * vis * uFade;
   if (al < 0.02) discard;
   gl_FragColor = vec4(col, al);

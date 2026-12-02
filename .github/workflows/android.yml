@@ -30,7 +30,7 @@ jobs:
           glslangValidator -S vert $S/fly.vert
           glslangValidator -S vert $S/pts.vert
           glslangValidator -S frag $S/pts.frag
-          for f in beer foam glass wing; do cat $S/common.glsl $S/$f.frag > /tmp/sh/$f.frag; glslangValidator -S frag /tmp/sh/$f.frag; done
+          for f in beer foam glass wing shadow; do cat $S/common.glsl $S/$f.frag > /tmp/sh/$f.frag; glslangValidator -S frag /tmp/sh/$f.frag; done
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

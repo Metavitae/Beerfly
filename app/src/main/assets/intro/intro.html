@@ -32,18 +32,18 @@
   <div id="skip">tap to skip</div>
   <div id="pick" hidden>
     <h1>KITHE PRESENTS BEERFLY</h1>
-    <button data-v="1">1 · The jailbreak<small>a beer escapes the barman</small></button>
-    <button data-v="3">3 · The drunk pilot<small>a tipsy beerfly tows the K</small></button>
+    <button data-v="3">▶ The drunk pilot<small>a tipsy beerfly tows the K</small></button>
     <p>sound on · tap during a show to skip it</p>
   </div>
 </div>
 <script src="three.min.js"></script>
 <script>
 'use strict';
-/* "Kithe presents Beerfly": two candidate openings, written new for Beerfly (CC, 2026-12-02), following the
+/* "Kithe presents Beerfly": the drunk pilot, written new for Beerfly (CC, 2026-12-02; founder chose it over "the
+   jailbreak" the same day), following the
    Kithe Presentations RULES: nothing taken from an earlier opening. Every sound is a real recording (CC0), the tunes are
-   original. ?v=1 the jailbreak, ?v=3 the drunk pilot. In the app, window.Kithe plays the sounds; in a browser the page
-   plays them itself and offers both. ?at=<s> freezes the clock (pictures for checking). */
+   original. In the app, window.Kithe plays the sounds; in a browser the page
+   plays them itself after a tap on Play. ?at=<s> freezes the clock (pictures for checking). */
 const Q = new URLSearchParams(location.search);
 const APP = !!window.Kithe;
 const ES = Q.get('es') === '1', MUTE = Q.get('mute') === '1', CALM = Q.get('calm') === '1';
@@ -60,8 +60,8 @@ const INST = {
   tuba: [['tuba_a1', 33], ['tuba_ds2', 39], ['tuba_d3', 50]],
   trombone: [['trombone_f2', 41], ['trombone_as2', 46], ['trombone_f3', 53], ['trombone_as3', 58], ['trombone_d4', 62]],
 };
-const HIT = { snare: 'snare_1', kick: 'kick_1', tamb: 'tambourine_1', crash: 'crash_1', roll: 'roll_1', cowbell: 'cowbell_1', timp: 'timpani_1',
-  tri: 'bell_triangle', pour: 'pour', cork: 'cork', whoosh: 'whoosh', buzz: 'buzz', clink: 'clink_g6' };
+const HIT = { snare: 'snare_1', kick: 'kick_1', tamb: 'tambourine_1', crash: 'crash_1', roll: 'roll_1', timp: 'timpani_1',
+  tri: 'bell_triangle', cork: 'cork', whoosh: 'whoosh', buzz: 'buzz' };
 const WebSound = (() => {
   let ctx = null, master = null; const buf = {}, live = [];
   const files = new Set([...Object.values(INST).flat().map(a => a[0]), ...Object.values(HIT)]);
@@ -218,197 +218,11 @@ function rodBetween(mesh, a, b) {
 function band() { const L = []; const N = (t, i, m, v) => L.push([t, i, m, v]); return { L, N }; }
 
 /* ======================================================================================
-   1 · THE JAILBREAK
-   A bar tap pours a beer. The barman's glove reaches for it; the mug sprouts wings and BURPS: the burp is a foam bubble
-   that floats up and sets into Kithe's K. The whole shelf of glasses breaks out after it, two of them carry the K off,
-   and the runaway turns into the Beerfly logo.
-   Tune: a sneaky tiptoe on tuba while it pours, silence, the burp, then a swinging brass getaway in D.
-   ====================================================================================== */
-function show1(W, H) {
-  const sc = new THREE.Scene();
-  sc.background = tex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#b8553a'); g.addColorStop(.45, '#ec9a5c'); g.addColorStop(1, '#ffd9a0'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
-  const cam = new THREE.PerspectiveCamera(50, W / H, 0.03, 80); sc.add(cam);
-  sc.add(new THREE.HemisphereLight('#fff1d6', '#7a4020', 0.85));
-  const key = new THREE.DirectionalLight('#ffe2b0', 0.95); key.position.set(2, 4, 3); sc.add(key);
-  const rim = new THREE.DirectionalLight('#a8dcff', 0.4); rim.position.set(-3, 2, -2); sc.add(rim);
-  // the back wall: warm bricks, with a string of bulbs
-  const bricks = tex(512, 512, (x, w, h) => { x.fillStyle = '#6e3420'; x.fillRect(0, 0, w, h); for (let r = 0; r < 16; r++) for (let c = -1; c < 9; c++) { const ox = (r % 2) * 29; x.fillStyle = `hsl(${12 + ((r * 7 + c * 13) % 9)},${48 + ((r + c) % 5) * 4}%,${33 + ((r * 3 + c * 5 + 20) % 7) * 2}%)`; x.fillRect(c * 58 + ox + 2, r * 32 + 2, 54, 28); } });
-  bricks.wrapS = bricks.wrapT = THREE.RepeatWrapping; bricks.repeat.set(3, 2);
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 9), new THREE.MeshLambertMaterial({ map: bricks })); wall.position.set(0, 2.6, -2.7); sc.add(wall);
-  const bulbs = [];
-  for (let i = 0; i < 22; i++) { const x = -3.3 + i * 0.31, y = 4.05 - 0.28 * Math.cos((x / 3.3) * Math.PI / 2) ** 2; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: ['#ffd27a', '#ff9f6b', '#fff1b0'][i % 3], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); s.position.set(x, y, -2.5); s.scale.setScalar(0.42); sc.add(s); bulbs.push(s); }
-  // shelves of glasses (the jailbreak)
-  const wood = new THREE.MeshLambertMaterial({ color: '#7a4422' });
-  for (const y of [1.78, 2.5]) { const b = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.07, 0.45), wood); b.position.set(0, y - 0.035, -2.35); sc.add(b); }
-  const shelf = [];
-  for (let i = 0; i < 10; i++) { const f = makeBeerfly(); f.wingsOut(0); const r = i < 5 ? 0 : 1; f.g.scale.setScalar(0.34); f.g.position.set(-0.8 + (i % 5) * 0.4, r ? 2.5 : 1.78, -2.3); f.home = f.g.position.clone(); sc.add(f.g); shelf.push(f); }
-  // the bar counter
-  const top = new THREE.Mesh(new THREE.BoxGeometry(6, 0.18, 2), new THREE.MeshPhongMaterial({ color: '#a8622e', shininess: 60, specular: '#ffcf9a' })); top.position.set(0, -0.09, 0.2); sc.add(top);
-  const front = new THREE.Mesh(new THREE.BoxGeometry(6, 1.6, 0.1), new THREE.MeshLambertMaterial({ color: '#6e3b1c' })); front.position.set(0, -0.98, 1.2); sc.add(front);
-  // the beer tap
-  const chrome = new THREE.MeshPhongMaterial({ color: '#d6dbe2', shininess: 130, specular: '#ffffff' });
-  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.55, 18), chrome); tower.position.set(0, 0.775, -0.5); sc.add(tower);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 12), chrome); arm.rotation.x = Math.PI / 2; arm.position.set(0, 1.47, -0.26); sc.add(arm);
-  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.03, 0.13, 12), chrome); nozzle.position.set(0, 1.41, -0.02); sc.add(nozzle);
-  const lever = new THREE.Group(); lever.position.set(0, 1.55, -0.5); sc.add(lever);
-  { const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.5, 12), new THREE.MeshPhongMaterial({ color: '#2b1a10', shininess: 60 })); stick.position.y = 0.25; lever.add(stick);
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), new THREE.MeshPhongMaterial({ color: '#f2a81d', shininess: 120, specular: '#fff' })); knob.position.y = 0.52; lever.add(knob); }
-  const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 1, 10), new THREE.MeshPhongMaterial({ color: '#f5b52e', emissive: '#8a4c00', emissiveIntensity: 0.45, transparent: true, opacity: 0.9 })); sc.add(stream);
-  // the hero
-  const hero = makeBeerfly(); hero.wingsOut(0); sc.add(hero.g);
-  // the barman's glove (cartoon white glove, striped sleeve)
-  const glove = new THREE.Group(); sc.add(glove);
-  const fingers = [];
-  { const wM = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#4a4a52', emissiveIntensity: 0.25 });
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), wM); palm.scale.set(1, 0.85, 0.5); glove.add(palm);
-    for (let i = 0; i < 4; i++) { const p = new THREE.Group(); p.position.set(-0.2, 0.17 - i * 0.11, 0.02); const f = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.068, 0.3, 12), wM); f.rotation.z = Math.PI / 2; f.position.x = -0.15; const tip = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 8), wM); tip.position.x = -0.3; p.add(f, tip); glove.add(p); fingers.push(p); }
-    const th = new THREE.Group(); th.position.set(-0.05, 0.22, 0.12); const tf = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.26, 12), wM); tf.position.y = 0.13; const tt = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), wM); tt.position.y = 0.26; th.add(tf, tt); th.rotation.z = 0.5; glove.add(th); glove.userData.th = th;
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.33, 0.22, 20), wM); cuff.rotation.z = Math.PI / 2; cuff.position.x = 0.36; glove.add(cuff);
-    const stripes = tex(64, 64, (x) => { for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#ffffff' : '#c0392b'; x.fillRect(0, i * 8, 64, 8); } }); stripes.wrapS = stripes.wrapT = THREE.RepeatWrapping; stripes.repeat.set(4, 1);
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.6, 20), new THREE.MeshLambertMaterial({ map: stripes })); sleeve.rotation.z = Math.PI / 2; sleeve.position.x = 1.25; glove.add(sleeve); }
-  // the burp bubble, and the K it becomes
-  const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), new THREE.MeshPhongMaterial({ color: '#fff6e3', emissive: '#7a6440', emissiveIntensity: 0.35, shininess: 110, specular: '#ffffff', transparent: true, opacity: 0.9 })); sc.add(bubble);
-  const K = makeK(); sc.add(K.g); const KPOS = new V3(0, 3.15, 0);
-  const cream = new THREE.Color('#fff6e3');
-  const puff = makeBurst(70, '#fff6e3', 0.11, -1.2); sc.add(puff.pts);
-  const shake = makeBurst(40, '#fff6e3', 0.07); sc.add(shake.pts);
-  const spark = makeBurst(60, '#ffe08a', 0.035, -0.4); cam.add(spark.pts);
-  // the navy curtain and the logo, held in front of the camera
-  const curtain = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshBasicMaterial({ color: new THREE.Color('#0B0F1A').convertSRGBToLinear(), transparent: true, opacity: 0, depthWrite: false })); curtain.position.z = -2.4; curtain.renderOrder = 20; cam.add(curtain);
-  const logo = makeLogo(); logo.position.z = -1.6; cam.add(logo);
-  const halfH = d => d * Math.tan(25 * Math.PI / 180);
-  const WL = Math.min(halfH(1.6) * 2 * (W / H) * 0.98, halfH(1.6) * 2 * 0.62); logo.scale.setScalar(WL);
-  // where the runaway lands: on the logo's own mug (its centre is at 47 % across, 37 % down the picture)
-  const HS = 0.33 * WL / 1.15, heroLocal = new V3(-0.03 * WL, 0.15 * WL - 0.55 * HS, -1.6 + 0.05);
-  const heroQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, 0.75, 0.3));
-
-  const { L, N } = band();
-  // tiptoe: tuba on its toes while the beer pours
-  [38, 0, 33, 0, 38, 41, 40, 0].forEach((m, k) => { if (m) N(0.2 + k * 0.25, 'tuba', m, 0.5); });
-  for (let k = 0; k < 4; k++) N(0.33 + k * 0.5, 'snare', 0, 0.1);
-  N(0.3, 'pour', 0, 0.55);
-  N(2.35, 'cork', 0, 0.55); N(2.47, 'cork', 3, 0.5); N(2.45, 'buzz', 0, 0.3);
-  N(2.75, 'tuba', 26, 1.0); N(2.75, 'trombone', 36, 0.45);                  // the BURP
-  N(3.05, 'whoosh', 0, 0.5); N(3.1, 'buzz', 2, 0.35);
-  N(3.22, 'kick', 0, 0.25); N(3.35, 'tamb', 0, 0.3); N(3.6, 'tamb', 0, 0.25);  // grabs nothing; shakes a fist
-  for (let i = 0; i <= 12; i++) N(3.2 + i * 0.06, 'trombone', 46 + i, 0.18);    // the bubble floats up
-  N(4.0, 'crash', 0, 0.55); N(4.0, 'kick', 0, 0.8); N(4.0, 'timp', 0, 0.5); N(4.0, 'cork', -3, 0.55);
-  [62, 66, 69].forEach(m => N(4.0, 'trumpet', m, 0.45)); N(4.0, 'trombone', 50, 0.45); N(4.0, 'tuba', 38, 0.6);
-  // the getaway: swing in D
-  const T0 = 4.45, B = 0.4286;
-  [[0, 69], [0.667, 72], [1, 74], [2, 72], [2.667, 69], [3, 67], [4, 69], [5, 65], [5.667, 67], [6, 69], [7, 74], [7.667, 77], [8, 76], [8.667, 74], [9, 72], [9.667, 69]]
-    .forEach(([b, m]) => N(T0 + b * B, 'trumpet', m, 0.45));
-  [38, 41, 45, 48, 46, 45, 43, 41, 40, 37].forEach((m, k) => N(T0 + k * B, 'tuba', m, 0.55));
-  for (let k = 0; k < 10; k++) { N(T0 + k * B, k % 2 ? 'snare' : 'kick', 0, k % 2 ? 0.3 : 0.45); N(T0 + (k + 0.667) * B, 'tamb', 0, 0.16); }
-  for (let i = 0; i < 10; i++) { N(5.72 + i * 0.05, 'tamb', 0, 0.06); N(6.0 + i * 0.07, 'cork', i * 1.2, 0.3); }
-  N(7.4, 'whoosh', 2, 0.4);
-  const F = 8.95;
-  [62, 66, 69, 74].forEach(m => N(F, 'trumpet', m, 0.42)); [50, 57].forEach(m => N(F, 'trombone', m, 0.42)); N(F, 'tuba', 38, 0.7);
-  N(F, 'crash', 0, 0.6); N(F, 'timp', 0, 0.5); N(F, 'kick', 0, 0.7); N(9.3, 'tri', 0, 0.3); N(9.6, 'tri', 5, 0.22);
-
-  const camA = { p: new V3(0.25, 0.95, 3.1), l: new V3(0, 0.72, 0) }, camB = { p: new V3(0, 3.0, 3.6), l: new V3(0, 3.1, 0) }, camC = { p: new V3(0, 2.75, 3.6), l: new V3(0, 2.55, -2.3) };
-  let fired = { puff: 0, shake: 0, spark: 0 };
-  const heroStart = new V3(1.7, 4.6, -0.6);
-
-  function update(t) {
-    // camera: the tap, then up with the bubble, then the shelf
-    const k1 = seg(t, 3.2, 4.0), k2 = seg(t, 5.45, 6.1);
-    cam.position.copy(camA.p).lerp(camB.p, k1).lerp(camC.p, k2);
-    cam.lookAt(camA.l.clone().lerp(camB.l, k1).lerp(camC.l, k2));
-    cam.updateMatrixWorld();
-    for (let i = 0; i < bulbs.length; i++) bulbs[i].material.opacity = 0.75 + 0.25 * Math.sin(t * 3 + i * 1.7);
-    // the pour (the tap goes once the camera has left it)
-    tower.visible = arm.visible = nozzle.visible = lever.visible = t < 3.08;
-    const pull = seg(t, 0.12, 0.38) * (1 - seg(t, 1.85, 2.1)); lever.rotation.x = pull * 0.75;
-    const lvl = seg(t, 0.32, 1.95); hero.level(lvl);
-    const pouring = t > 0.3 && t < 1.98;
-    stream.visible = pouring;
-    if (pouring) { const yTop = 1.35, yBot = 0.09 + 0.82 * lvl + 0.04; stream.scale.set(1, yTop - yBot, 1); stream.position.set(0, (yTop + yBot) / 2, 0); }
-    // the hero: wiggles, sprouts wings, burps, escapes
-    const wk = springy(lin(t, 2.35, 2.8)); hero.wingsOut(wk); hero.flap(t, 30, 0.6);
-    const sq = bump(t - 2.72, 0.3);
-    hero.g.scale.set(1 + 0.14 * sq, 1 - 0.2 * sq, 1 + 0.14 * sq);
-    const wig = 0.07 * Math.sin(t * 55) * bump(t - 2.15, 0.45);
-    if (t < 3.05) { hero.g.position.set(wig * 0.5, 0, 0); hero.g.rotation.set(0, 0, wig); hero.g.visible = true; }
-    else if (t < 3.9) { const u = t - 3.05; hero.g.position.set(-0.5 * u, 16 * u * u, 0.2 * u); hero.g.rotation.set(0.2, 0, 0.35 * Math.sin(u * 14)); hero.g.visible = true; }
-    else if (t < 7.35) hero.g.visible = false;
-    else {
-      // the runaway comes back and turns into the logo
-      hero.g.visible = t < 8.98;
-      const u = seg(t, 7.35, 8.55);
-      const target = cam.localToWorld(heroLocal.clone());
-      const p = heroStart.clone().lerp(target, u); p.y += Math.sin(u * Math.PI) * 0.4; p.x += Math.sin(u * Math.PI * 2) * 0.25 * (1 - u);
-      hero.g.position.copy(p);
-      const qTarget = cam.quaternion.clone().multiply(heroQ);
-      const qFly = cam.quaternion.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, -0.6, -0.5 + 0.3 * Math.sin(t * 9))));
-      hero.g.quaternion.copy(qFly).slerp(qTarget, u);
-      const shrink = 1 - seg(t, 8.62, 8.97);
-      hero.g.scale.setScalar(Math.max(0.001, (0.6 + (HS - 0.6) * u) * shrink));
-      hero.flap(t, 34, 0.55);
-    }
-    // the glove
-    let gx = 2.6 - 1.65 * seg(t, 1.95, 2.55) - 0.1 * seg(t, 2.55, 3.05) + 2.0 * seg(t, 3.9, 4.35);
-    glove.position.set(gx, 0.55, 0.12);
-    glove.rotation.set(0, 0, 0.28 * Math.sin(t * 32) * bump(t - 3.3, 0.6));
-    const curl = seg(t, 3.08, 3.22); for (const f of fingers) f.rotation.z = curl * 1.9; glove.userData.th.rotation.z = 0.5 + curl * 1.2;
-    glove.visible = t > 1.9 && t < 4.4;
-    // the bubble rises and sets into the K
-    bubble.visible = t > 2.74 && t < 4.22;
-    if (bubble.visible) {
-      const r = 0.1 + 0.42 * seg(t, 2.74, 3.5);
-      const pop = 1 - seg(t, 4.0, 4.22);
-      const w = 0.07 * Math.sin(t * 13);
-      bubble.scale.set(r * (1 + w) * pop, r * (1 - w) * pop, r * pop);
-      bubble.position.set(0, 1.12 + r * 0.8 + (KPOS.y - 1.5) * seg(t, 3.0, 3.95), 0.05);
-    }
-    if (t >= 4.0 && !fired.puff) { fired.puff = 1; puff.fire(4.0, KPOS, 1.5, 0.15); }
-    puff.update(t);
-    K.g.visible = t >= 4.0 && t < 8.4;
-    if (K.g.visible) {
-      const s = 0.5 * springy(lin(t, 4.0, 4.6));
-      K.g.scale.setScalar(Math.max(0.001, s));
-      const col = seg(t, 4.08, 4.75); K.mats.forEach(m => m.color.copy(cream).lerp(m.userData.c, col));
-      let ky = KPOS.y + 0.04 * Math.sin((t - 4) * 2), kx = 0;
-      if (t > 7.0) { const u = t - 7.0; ky += 3.2 * u * u; kx = 0.15 * Math.sin(u * 7); }
-      K.g.position.set(kx, ky, KPOS.z); K.g.rotation.set(0, 0.28 * Math.sin((t - 4) * 1.6), t > 7 ? 0.12 * Math.sin((t - 7) * 9) : 0);
-    }
-    $('presents').style.top = '67%';
-    $('presents').style.opacity = (t > 4.35 && t < 5.75) ? 1 : 0;
-    // the shelf breaks out
-    for (let i = 0; i < 10; i++) {
-      const f = shelf[i], ws = 6.0 + i * 0.07, L0 = 6.32 + i * 0.05;
-      f.wingsOut(springy(lin(t, ws, ws + 0.35))); f.flap(t + i, 32, 0.55);
-      const jit = 0.03 * Math.sin(t * 70 + i) * bump(t - (5.7 + i * 0.05), 0.55);
-      const carrier = i === 2 || i === 7;
-      if (t < L0) { f.g.position.copy(f.home); f.g.position.x += jit; f.g.rotation.set(0, 0, jit * 3); f.g.visible = true; continue; }
-      const u = t - L0;
-      if (carrier) {
-        const side = i === 2 ? -1 : 1, kp = K.g.position;
-        const tgt = new V3(kp.x + side * 0.5, kp.y + 0.28, kp.z + 0.05);
-        f.g.position.copy(f.home).lerp(tgt, seg(t, L0, L0 + 0.5)); f.g.rotation.set(0, 0, side * -0.25);
-        f.g.visible = t < 8.4;
-      } else {
-        const d = new V3(f.home.x * 2.4 + (i % 2 ? 0.7 : -0.7), 3.0 + (i % 3) * 0.6, 4.6);
-        f.g.position.copy(f.home).addScaledVector(d, u * u * 0.9 + u * 0.3); f.g.rotation.set(0.3, 0, Math.sin(u * 8 + i) * 0.3);
-        f.g.visible = u < 1.6;
-      }
-    }
-    // the curtain, the logo, its sparkle and the light sweep
-    curtain.material.opacity = seg(t, 7.45, 8.35);
-    logo.material.uniforms.op.value = seg(t, 8.55, 8.95);
-    logo.material.uniforms.sweep.value = -0.4 + lin(t, 9.05, 10.4) * 2.2;
-    if (t >= 8.75 && !fired.spark) { fired.spark = 1; spark.fire(8.75, heroLocal.clone().add(new V3(0, 0.5 * HS, 0.02)), 0.5, 0.2); }
-    spark.update(t);
-  }
-  return { sc, cam, update, tune: L, END: 11.0 };
-}
-
-/* ======================================================================================
    3 · THE DRUNK PILOT
    A tipsy beerfly flies across a sunny sky like a banner plane, Kithe's K swinging on a rope under it, hiccuping.
    One hiccup too many: it flies straight at us and SPLATS on the screen glass, slides down it, peels off, shakes off
    the foam, sees stars, then comes back towing the Beerfly logo crooked, straightens it (nearly) and slaps it on the screen.
-   Tune: a wobbly oom-pah-pah waltz in G (trumpet, trombones, tuba) that stops dead at the splat.
+   Tune: a wobbly waltz in G (trumpet, trombones, tuba) that stops dead at the splat.
    ====================================================================================== */
 function show3(W, H) {
   const sc = new THREE.Scene();
@@ -567,7 +381,7 @@ function play(v) {
   ensureRenderer();
   const { W, H } = sizeOf(); renderer.setSize(W, H);
   $('splat').innerHTML = ''; $('splat').style.display = 'none';
-  const show = (v === 3 ? show3 : show1)(W, H);
+  const show = show3(W, H);
   show.cam.aspect = W / H; show.cam.updateProjectionMatrix();
   const tune = show.tune.slice().sort((a, b) => a[0] - b[0]); let ti = 0;
   stage.style.opacity = 1;
@@ -597,8 +411,7 @@ function play(v) {
 }
 stage.addEventListener('pointerdown', (e) => { if (running && !e.target.closest('#pick')) running.leave(true); });
 addEventListener('resize', () => { if (renderer) { const { W, H } = sizeOf(); renderer.setSize(W, H); } });
-const V = Q.has('v') ? parseInt(Q.get('v'), 10) : 0;
-if (APP || AT >= 0) play(V === 3 ? 3 : 1);
+if (APP || AT >= 0) play(3);
 else {
   $('pick').hidden = false;
   let loaded = null;

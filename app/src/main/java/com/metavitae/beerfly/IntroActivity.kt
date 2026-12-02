@@ -19,11 +19,9 @@ import kotlin.math.pow
  * "Kithe presents Beerfly": the opening in assets/intro/intro.html (three.js 3D), every time the app opens; a tap skips
  * it; then the game. Its notes and sounds are real recordings (assets/intro/snd, CC0) played here through SoundPool when
  * the page asks for them. Phone on silent or vibrate = no sound. Android "Remove animations" = the logo for a moment.
- * Which opening plays is OPENING below (the founder picks one of the two candidates).
+ * The founder chose "the drunk pilot" (2026-12-02) over "the jailbreak", which was removed.
  */
 class IntroActivity : Activity() {
-    companion object { const val OPENING = 1 }
-
     private var web: WebView? = null
     private lateinit var pool: SoundPool
     private val streams = ArrayList<Int>()
@@ -43,8 +41,8 @@ class IntroActivity : Activity() {
         inst["trumpet"] = listOf("trumpet_a3" to 57.04f, "trumpet_c4" to 60.16f, "trumpet_ds4" to 62.97f, "trumpet_g4" to 67.08f, "trumpet_as4" to 69.93f, "trumpet_d5" to 74.02f, "trumpet_f5" to 77.04f).map { load(it.first) to it.second }
         inst["tuba"] = listOf("tuba_a1" to 33f, "tuba_ds2" to 39f, "tuba_d3" to 50f).map { load(it.first) to it.second }
         inst["trombone"] = listOf("trombone_f2" to 41f, "trombone_as2" to 46f, "trombone_f3" to 53f, "trombone_as3" to 58f, "trombone_d4" to 62f).map { load(it.first) to it.second }
-        for ((k, f) in listOf("snare" to "snare_1", "kick" to "kick_1", "tamb" to "tambourine_1", "crash" to "crash_1", "roll" to "roll_1", "cowbell" to "cowbell_1",
-                "timp" to "timpani_1", "tri" to "bell_triangle", "pour" to "pour", "cork" to "cork", "whoosh" to "whoosh", "buzz" to "buzz", "clink" to "clink_g6")) hits[k] = load(f)
+        for ((k, f) in listOf("snare" to "snare_1", "kick" to "kick_1", "tamb" to "tambourine_1", "crash" to "crash_1", "roll" to "roll_1",
+                "timp" to "timpani_1", "tri" to "bell_triangle", "cork" to "cork", "whoosh" to "whoosh", "buzz" to "buzz")) hits[k] = load(f)
 
         val calm = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         val mute = getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL
@@ -76,7 +74,7 @@ class IntroActivity : Activity() {
         }, "Kithe")
         web = w
         setContentView(w)
-        w.loadUrl("file:///android_asset/intro/intro.html?v=$OPENING&es=${if (es) 1 else 0}&mute=${if (mute) 1 else 0}&calm=${if (calm) 1 else 0}")
+        w.loadUrl("file:///android_asset/intro/intro.html?es=${if (es) 1 else 0}&mute=${if (mute) 1 else 0}&calm=${if (calm) 1 else 0}")
         // never stuck here: the game opens after 20 s whatever happens to the page
         main.postDelayed({ next() }, 20_000)
     }

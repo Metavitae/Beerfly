@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
                     chip(say("10 s (test)", "10 s (prueba)"), warnTest) { warnTest = true; prefs.edit().putBoolean("warnTest", true).apply(); setupCard(2) }), wide(0, 14))
                 card.addView(small(say("When does the warning come?", "¿Cuándo llega el aviso?")))
                 card.addView(row(chip(say("Right away", "Enseguida"), !surprise) { surprise = false; prefs.edit().putBoolean("surprise", false).apply(); setupCard(2) },
-                    chip(say("Surprise (1–10 min)", "Sorpresa (1–10 min)"), surprise) { surprise = true; prefs.edit().putBoolean("surprise", true).apply(); setupCard(2) }), wide(0, 24))
+                    chip(say("Surprise (1–3 min)", "Sorpresa (1–3 min)"), surprise) { surprise = true; prefs.edit().putBoolean("surprise", true).apply(); setupCard(2) }), wide(0, 24))
                 card.addView(btn(say("Scan the room", "Escanear el cuarto"), primary = true) { scanPhase() }, wide(0, 0))
                 card.addView(btn(say("Back", "Atrás"), quiet = true) { setupCard(1) }, wide(14, 0))
             }
@@ -204,7 +204,8 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         val g = gl ?: return
         phase = "wait"; topBox.visibility = View.GONE; bar.removeAllViews(); card.visibility = View.GONE; hud.showAim = false
         g.startWait()
-        val delay = if (surprise) (60_000L + Random.nextLong(9 * 60_000L)) else 400L
+        // founder Dec 2 after a full 10-round game: "the timing in between rounds was endless" -> 1-3 min (was 1-10)
+        val delay = if (surprise) (60_000L + Random.nextLong(2 * 60_000L)) else 400L
         Diary.note("waiting %.0f s before the warning (%s)".format(delay / 1000f, if (surprise) "surprise" else "right away"))
         timer.postDelayed({ warnPhase() }, delay)
     }

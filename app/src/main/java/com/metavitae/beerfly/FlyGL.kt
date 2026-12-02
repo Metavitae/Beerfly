@@ -450,7 +450,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         }
     }
     /** the six faces of the room picture (half-floats, linear light) -> one cube texture (squared-root, scaled) */
-    private fun uploadEnv(faces: Array<android.media.Image>) {
+    private fun uploadEnv(faces: Array<out android.media.Image>) {
         if (faces.size < 6) return
         val n = faces[0].width
         val vals = Array(6) { FloatArray(n * n * 3) }; var peak = 0.01f

@@ -1,20 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Beerfly widget: the holographic logo shimmering on its own (eight rainbow-shifted pictures the Home screen flips
-     through with a fade, even with the app closed; faster during the warning), and one line saying what the game is doing -->
+<!-- The Beerfly widget: the logo as a silver "mirage" holographic sticker (founder 12-02: like the Polaroid Mirage stickers,
+     not rainbow). A band of light sweeps across the foil, then it rests; the Home screen flips the pictures on its own, even
+     with the app closed (made by tools/mirage_frames.py). Faster during the warning. One line says what the game is doing. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/widget_bg" android:padding="8dp">
     <ViewFlipper android:id="@+id/w_flip" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:layout_marginBottom="18dp" android:autoStart="true" android:flipInterval="700"
-        android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out">
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/holo_0" />
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/holo_1" />
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/holo_2" />
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/holo_3" />
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/holo_4" />
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/holo_5" />
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/holo_6" />
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/holo_7" />
+        android:layout_marginBottom="18dp" android:autoStart="true" android:flipInterval="110">
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_01" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_02" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_03" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_04" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_05" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_06" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_07" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_08" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_09" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_10" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_11" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_12" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_00" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_00" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_00" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_00" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_00" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_00" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_00" />
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Beerfly" android:src="@drawable/mirage_00" />
     </ViewFlipper>
     <TextView android:id="@+id/w_text" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal" android:gravity="center" android:maxLines="2"

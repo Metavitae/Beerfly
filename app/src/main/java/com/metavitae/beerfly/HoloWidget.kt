@@ -16,8 +16,9 @@ import android.widget.RemoteViews
  * - the warning (10 s or 1 min before the round): the logo's foil shimmers through the rainbow and counts down
  * - they're out and you're away: it shimmers fast, "They're out! Tap"
  * - playing: "Round N · catch them!"
- * The shimmer: eight rainbow-shifted copies of the logo (res/drawable-nodpi/holo_0..7) that the Home screen flips through
- * with a fade on its own, even with the app closed; the game only changes the speed. Tapping it during a game goes straight back to the game.
+ * The look: a silver "mirage" holographic sticker (founder 12-02, not rainbow): res/drawable-nodpi/mirage_00..12 made by
+ * tools/mirage_frames.py, a band of light sweeping across the foil, then a rest; the Home screen flips them on its own,
+ * even with the app closed; the game only changes the speed. Tapping it during a game goes straight back to the game.
  */
 class HoloWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) { push(c) }
@@ -41,8 +42,8 @@ class HoloWidget : AppWidgetProvider() {
             val es = c.resources.configuration.locales[0].language == "es"
             fun say(en: String, sp: String) = if (es) sp else en
             val v = RemoteViews(c.packageName, R.layout.widget_holo)
-            // the foil always shimmers slowly; during the warning faster, and fastest when they're out and you're away
-            v.setInt(R.id.w_flip, "setFlipInterval", when (state) { "warn" -> 220; "out" -> 120; else -> 700 })
+            // the light sweeps across the foil every 2 s; during the warning faster, and fastest when they're out and you're away
+            v.setInt(R.id.w_flip, "setFlipInterval", when (state) { "warn" -> 60; "out" -> 40; else -> 110 })
             v.setTextViewText(R.id.w_text, when (state) {
                 "wait" -> say("Round $round is coming…", "La ronda $round viene…")
                 "warn" -> say("Round $round in %d:%02d", "Ronda $round en %d:%02d").format(secs / 60, secs % 60)

@@ -127,6 +127,15 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     override fun onDestroy() { HoloWidget.set(this, "idle"); super.onDestroy(); timer.removeCallbacksAndMessages(null); gl?.close(); snd.close(); music?.release() }
 
     // ------------------------------------------------------------------ setup: two cards
+    /** the logo as a live tilting hologram (founder 12-02, route 1); false if the picture can't be read */
+    private var holoBmp: android.graphics.Bitmap? = null
+    private fun addHolo(sizeDp: Int, bottom: Int = 6): Boolean {
+        val b = holoBmp ?: runCatching { assets.open("intro/logo.png").use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }) } }.getOrNull()?.also { holoBmp = it } ?: return false
+        card.addView(HoloLogoView(this, b).apply { clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xFF0B0F1A.toInt()) } },
+            LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; setMargins(0, 0, 0, dp(bottom)) })
+        return true
+    }
+
     private fun setupCard(n: Int) {
         phase = "setup"; hud.showAim = false; hud.glow = 0f; big.visibility = View.GONE
         topBox.visibility = View.GONE; bar.removeAllViews()
@@ -134,9 +143,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         when (n) {
             1 -> {
                 // the approved logo (Chat 2026-12-02: "where the Lab shows its title, show the full logo")
-                val logo = runCatching { assets.open("intro/logo.png").use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }) } }.getOrNull()
-                if (logo != null) card.addView(android.widget.ImageView(this).apply { setImageBitmap(logo); adjustViewBounds = true; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xFF0B0F1A.toInt()) } }, LinearLayout.LayoutParams(dp(150), dp(150)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; setMargins(0, 0, 0, dp(6)) })
-                else card.addView(text("Beerfly", 34f, true).apply { setTextColor(GOLD) })
+                if (!addHolo(150)) card.addView(text("Beerfly", 34f, true).apply { setTextColor(GOLD) })
                 card.addView(small(say("Lab 0.1 · one phone · one round", "Lab 0.1 · un teléfono · una ronda")), wide(0, 18))
                 listOf(
                     say("Beerflies are flying beer mugs. Ten of them will fly around your room.", "Los beerflies son tarros de cerveza que vuelan. Diez volarán por tu cuarto."),
@@ -427,6 +434,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         val g = gl ?: return
         topBox.visibility = View.GONE
         card.removeAllViews(); cardVis = View.VISIBLE
+        addHolo(96, 10)
         card.addView(small(why), wide(0, 6))
         val last = roundNo >= 10
         card.addView(text(if (last) say("Final scoreboard", "Marcador final") else say("Round %d of 10", "Ronda %d de 10").format(roundNo), 30f, true).apply { setTextColor(GOLD) }, wide(0, 18))
@@ -480,6 +488,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         phase = "end"; HoloWidget.set(this, "idle")
         card.removeAllViews(); cardVis = View.VISIBLE
         Diary.note("GAME over · $gameCaught of $gameOffered caught · ${gameSecs / 60}:${String.format(Locale.US, "%02d", gameSecs % 60)} of rounds")
+        addHolo(130, 12)
         card.addView(text(say("Game over", "Fin del juego"), 26f, true), wide(0, 8))
         card.addView(text(say("%d of %d beerflies caught", "%d de %d beerflies atrapadas").format(gameCaught, gameOffered), 18f, true).apply { setTextColor(GOLD) }, wide(0, 22))
         card.addView(btn(say("New game (same room)", "Juego nuevo (mismo cuarto)"), primary = true) { Diary.note("new game, same room"); newGame(); cardVis = View.GONE; waitPhase() }, wide(0, 10))

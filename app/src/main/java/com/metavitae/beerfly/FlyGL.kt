@@ -61,6 +61,8 @@ class Fly(val id: Int, val pers: Pers, val speed: Float, val agility: Float, val
     var aimSecs = 0f; var misses = 0; var dodges = 0
     val catchAt = FloatArray(3)
     var showSlot = 0
+    var wingIdx = -1                  // the shows: this beerfly's own wings (-1 = this round's)
+    var noWings = false; var gold = false   // the Cup
 }
 
 /**
@@ -75,6 +77,8 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         fun caught(count: Int, total: Int, x: Float, y: Float)
         fun showLine()
         fun showDone()
+        /** a stunt between rounds is over */
+        fun stuntDone()
         /** the picture marker: "bad" (not enough detail), "learning", "learned", "found" (room put back) */
         fun marker(state: String)
     }
@@ -86,6 +90,9 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         const val RANGE_M = 3.5f          // close enough to catch
         const val DRAIN_PER_S = 0.35f     // slipping out drains it slowly
         const val WAIST = 1.0f            // never below 1 m above the floor
+        const val STUNT_S = 8.5f          // one stunt after a round
+        const val CUP_N = 20              // beerflies in the Cup finale (each mug is a detailed model: raise if the diary's SPEED allows)
+        val STUNTS = listOf("conga line", "toast", "loops", "pyramid", "carousel", "dive-bomb fly-past", "star", "stadium wave", "tower")
         const val TROPHY_S = 15.5f        // the trophy turns while the finale plays (Music.finale is ~15.3 s)
         const val REACH_M = 1.0f          // the play area = where you walked, and 1 m around it
     }
@@ -420,8 +427,9 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                 aimId = -1; aimFill = 0f; aimState = 0; mode = Mode.OVER
                 roundReport()
             }
-            "show" -> { trophy = false; newShow(); mode = Mode.SHOW }
-            "trophy" -> { trophy = true; newTrophy(); mode = Mode.SHOW }
+            "show" -> { trophy = false; stunt = false; newShow(); mode = Mode.SHOW }
+            "trophy" -> { trophy = true; stunt = false; newTrophy(); mode = Mode.SHOW }
+            "stunt" -> { trophy = false; stunt = true; newStunt(); mode = Mode.SHOW }
             "idle" -> { mode = Mode.IDLE; flies.clear(); parts.clear(); fw.stop() }
         }
     }
@@ -885,33 +893,213 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         }
         Diary.note("SHOW curtain call started")
     }
-    /** the game's end: ONE big trophy beerfly (all-gold glow), turning slowly in front of the player while the finale's
-     *  fireworks go off all round the room (founder 2026-12-02: "the big one at the end"), TROPHY_S long */
-    private fun newTrophy() {
-        flies.clear(); parts.clear(); showT = 0f; lineSaid = false
+    // ------------------------------------------------------------------ the shows (founder 12-02: "1 and 2")
+    // After every round the beerflies come back for a stunt in front of the player: a different one each round and
+    // more of them each time (3 after round 1 ... 10 after round 8 and 9). The game ends with THE CUP, the biggest show.
+    @Volatile private var stuntRound = 0
+    private var stunt = false
+    /** one stunt after round [r] (1-9); ui.stuntDone() when it's over */
+    fun startStunt(r: Int) { stuntRound = r.coerceIn(1, 9); ask = "stunt" }
+    private val stuntPrev = HashMap<Int, FloatArray>()
+    private var clinks = 0
+    private fun newStunt() {
+        flies.clear(); parts.clear(); showT = 0f; lineSaid = false; stuntPrev.clear(); clinks = 0
         val hs = hyp(fwdL[0], fwdL[2]).coerceAtLeast(0.05f)
-        showF[0] = fwdL[0] / hs; showF[2] = fwdL[2] / hs
-        val f = Fly(200, Pers.SHOWOFF, 1f, 2f, false); f.st = Fly.St.FLY; f.fade = 0f; f.scale = 2.4f
-        f.pos[0] = eyeL[0] + showF[0] * 1.3f; f.pos[1] = eyeL[1] + 0.05f; f.pos[2] = eyeL[2] + showF[2] * 1.3f
-        flies.add(f)
-        Diary.note("TROPHY beerfly shown")
+        showF[0] = fwdL[0] / hs; showF[2] = fwdL[2] / hs; showR[0] = -showF[2]; showR[2] = showF[0]
+        showC[0] = eyeL[0] + showF[0] * 1.9f; showC[1] = eyeL[1] - 0.05f; showC[2] = eyeL[2] + showF[2] * 1.9f
+        val n = (2 + stuntRound).coerceAtMost(COUNT)
+        val ps = Pers.values()
+        for (i in 0 until n) {
+            val f = Fly(400 + i, ps[i % ps.size], 1f, 2f, false); f.showSlot = i; f.st = Fly.St.FLY; f.fade = 0f
+            flies.add(f)
+        }
+        Diary.note("STUNT ${STUNTS[stuntRound - 1]} after round $stuntRound · $n beerflies")
+    }
+    /** a point in front of the player: x to the right, y up, z away from him (metres) */
+    private fun at(x: Float, y: Float, z: Float, out: FloatArray) {
+        out[0] = showC[0] + showR[0] * x + showF[0] * z; out[1] = showC[1] + y; out[2] = showC[2] + showR[2] * x + showF[2] * z
+    }
+    private fun foamBurst(p: FloatArray, n: Int) {
+        repeat(n) {
+            val v = floatArrayOf((Random.nextFloat() - 0.5f) * 1.2f, 0.6f + Random.nextFloat() * 1.1f, (Random.nextFloat() - 0.5f) * 1.2f)
+            val foamy = Random.nextFloat() < 0.6f
+            val c = if (foamy) floatArrayOf(1f, 0.97f, 0.9f, 0.95f) else floatArrayOf(1f, 0.72f, 0.15f, 0.9f)
+            if (parts.size < 700) parts.add(Pt(p.copyOf(), v, 0f, 0.7f + 0.5f * Random.nextFloat(), c, if (foamy) 0.014f else 0.009f, true))
+        }
+    }
+    private fun stuntStep(dt: Float) {
+        showT += dt
+        val u = showT; val n = flies.size; val tau = (2 * PI).toFloat()
+        val kind = stuntRound
+        val tgt = FloatArray(3)
+        val beat = Music.BEAT.toFloat()
+        for (f in flies) {
+            f.t += dt
+            val i = f.showSlot; val c = i - (n - 1) / 2f
+            var yawMove = false; var pitch = 0f; var roll = 0f; var fade = 1f
+            when (kind) {
+                1 -> { // the conga line: a figure-eight, hips wiggling
+                    val s = u * 0.16f - i * 0.07f
+                    at(1.0f * sin(s * tau), 0.06f * sin(u * 8f + i), 0.45f * sin(2f * s * tau), tgt); yawMove = true; roll = 22f * sin(u * 7f + i)
+                }
+                2 -> { // the toast: pairs swing apart and clink together, foam flies
+                    val pair = i / 2; val side = if (i % 2 == 0) -1f else 1f; val pairs = (n + 1) / 2
+                    val sw = abs(sin(u * PI.toFloat() / 1.6f))
+                    val xc = (pair - (pairs - 1) / 2f) * 0.6f
+                    if (n % 2 == 1 && i == n - 1) at(0f, 0.45f + 0.05f * sin(u * 4f), 0.1f, tgt)
+                    else at(xc + side * (0.1f + 0.22f * sw), 0.03f * sin(u * 5f), (pair % 2) * 0.25f, tgt)
+                    roll = -side * 28f * (1f - sw)
+                }
+                3 -> { // loops side by side, all together
+                    val a = u * 2.2f - i * 0.25f
+                    at(c * 0.3f + 0.16f * cos(a), 0.16f * sin(a), 0f, tgt); roll = Math.toDegrees(a.toDouble()).toFloat() % 360f
+                }
+                4 -> { // the pyramid: rows of 4, 3, 2, 1 stack up, the top one flips
+                    var row = 0; var col = i; var size = 4
+                    while (col >= size && size > 1) { col -= size; row++; size-- }
+                    val rows = mutableListOf<Int>(); var left = n; var sz = 4; while (left > 0) { rows += minOf(sz, left); left -= sz; sz = (sz - 1).coerceAtLeast(1) }
+                    val inRow = rows.getOrElse(row) { 1 }
+                    val rise = ease(((u - 0.6f - row * 0.5f) / 0.9f).coerceIn(0f, 1f))
+                    at((col - (inRow - 1) / 2f) * 0.26f, -0.4f + row * 0.25f * rise + 0.015f * sin(u * 6f + i), 0f, tgt)
+                    val top = row == rows.size - 1
+                    if (top && u in 5f..5.7f) roll = (u - 5f) / 0.7f * 360f
+                }
+                5 -> { // the carousel: round and round, rising and dipping
+                    val a = u * 1.3f + i * tau / n
+                    at(0.75f * cos(a), 0.22f * sin(a * 2f + u * 2f), 0.4f + 0.45f * sin(a), tgt); yawMove = true; roll = -25f
+                }
+                6 -> { // the dive-bomb fly-past, one after another
+                    val k = (u - 0.8f - i * (5.2f / n)) / 1.4f
+                    val kk = k.coerceIn(0f, 1f)
+                    at(-1.7f + 3.4f * kk, 1.0f - 4.6f * kk * (1f - kk) + 0.0f, 0.5f - 1.2f * kk * (1f - kk), tgt); yawMove = true
+                    pitch = 45f * (1f - 2f * kk); fade = if (k < 0f || k > 1f) 0f else (minOf(kk, 1f - kk) * 8f).coerceAtMost(1f)
+                    if (k in 0.45f..0.55f && Random.nextFloat() < 0.5f) sparkle(f.pos, 2)
+                }
+                7 -> { // the star: a ring that bursts open and pulls in on the beat
+                    val r = 0.12f + 0.6f * (0.5f - 0.5f * cos(u * PI.toFloat() / (beat * 4f)))
+                    val a = i * tau / n + u * 0.7f
+                    at(r * cos(a), r * sin(a), 0f, tgt); roll = Math.toDegrees(a.toDouble()).toFloat() - 90f
+                }
+                8 -> { // the stadium wave, each one twirling at the top
+                    val w = sin(u * 3f - i * 0.55f)
+                    at(c * 0.25f, 0.38f * maxOf(0f, w), 0f, tgt)
+                    f.yaw = facing(f.pos, eyeL) + if (w > 0.8f) (w - 0.8f) / 0.2f * 360f else 0f
+                }
+                else -> { // round 9: the tower, a spinning helix that bursts into sparkles
+                    val a = u * 2.6f + i * tau / n
+                    at(0.45f * cos(a), -0.5f + (i.toFloat() / n) * 1.1f + 0.08f * sin(u * 3f), 0.3f + 0.45f * sin(a), tgt); yawMove = true
+                    if (u in 5.5f..5.55f) foamBurst(f.pos, 6)
+                }
+            }
+            // fly in from above, and up and away at the end
+            val kin = ease(((u - i * 0.07f) / 1.2f).coerceIn(0f, 1f))
+            val kout = ((u - (STUNT_S - 1.3f)) / 1.3f).coerceIn(0f, 1f)
+            val prev = stuntPrev.getOrPut(f.id) { tgt.copyOf() }
+            f.pos[0] = tgt[0]; f.pos[1] = tgt[1] + 1.5f * (1f - kin) + 1.8f * kout * kout; f.pos[2] = tgt[2]
+            if (kind != 8) f.yaw = if (yawMove && dist(prev, f.pos) > 1e-4f) facing(prev, f.pos) else facing(f.pos, eyeL)
+            f.pos.copyInto(prev)
+            f.pitch = pitch; f.roll = roll; f.fade = fade * minOf(kin * 2f, 1f) * (1f - kout)
+            f.vel[0] = 0f; f.vel[1] = 0f; f.vel[2] = 0f
+            body(f, dt)
+        }
+        if (kind == 2) { // the clinks: foam over the pairs
+            val k = (u / 1.6f).toInt()
+            if (k > clinks && u < STUNT_S - 1.3f) { clinks = k; for (p in 0 until n / 2) { val m = FloatArray(3); val a = flies[p * 2].pos; val b = flies[p * 2 + 1].pos; for (j in 0..2) m[j] = (a[j] + b[j]) / 2f; m[1] += 0.07f; foamBurst(m, 10) }; snd.clink() }
+        }
+        if (!lineSaid && u > 1.2f) { lineSaid = true; flies.firstOrNull()?.let { babble(it, Sound.Mood.HAPPY, force = true) } }
+        if (u > STUNT_S) { mode = Mode.IDLE; flies.clear(); stunt = false; Diary.note("STUNT ended"); ui.stuntDone() }
+    }
+
+    // ---- THE CUP: the game's end, the biggest show (founder 12-02: "the big finale with the Cup should have the
+    // biggest show of them all!"). A giant golden mug, the Cup; CUP_N beerflies with every round's wings spiral in,
+    // lift it up, four of them pour beer into it until the foam overflows, then all of them toast it on the beat
+    // while the finale's fireworks go off. Then the curtain call.
+    private var cupY0 = 0f
+    private fun newTrophy() {
+        flies.clear(); parts.clear(); showT = 0f; lineSaid = false; clinks = 0
+        val hs = hyp(fwdL[0], fwdL[2]).coerceAtLeast(0.05f)
+        showF[0] = fwdL[0] / hs; showF[2] = fwdL[2] / hs; showR[0] = -showF[2]; showR[2] = showF[0]
+        showC[0] = eyeL[0] + showF[0] * 1.7f; showC[1] = eyeL[1]; showC[2] = eyeL[2] + showF[2] * 1.7f
+        val cup = Fly(200, Pers.SHOWOFF, 1f, 2f, false); cup.st = Fly.St.FLY; cup.fade = 0f; cup.scale = 3.0f; cup.gold = true; cup.noWings = true
+        cup.showSlot = -1; flies.add(cup)
+        val ps = Pers.values()
+        for (i in 0 until CUP_N) {
+            val f = Fly(300 + i, ps[i % ps.size], 1f, 2f, false); f.st = Fly.St.FLY; f.fade = 0f; f.showSlot = i
+            f.wingIdx = i % 10; f.scale = 0.85f; flies.add(f)
+        }
+        cupY0 = -0.75f
+        Diary.note("CUP finale started · $CUP_N beerflies with all ten wings")
     }
     private fun trophyStep(dt: Float) {
         showT += dt
-        val f = flies.firstOrNull() ?: return
-        f.t += dt; f.fade = (showT / 0.8f).coerceAtMost(1f) * (if (showT > TROPHY_S - 0.8f) (TROPHY_S - showT) / 0.8f else 1f)
-        f.yaw += dt * 50f; f.pitch = 6f * sin(showT * 1.3f); f.roll = 5f * sin(showT * 0.9f)
-        f.prev.fill(0f); f.vel.fill(0f)
-        body(f, dt)
-        if (showT % 0.25f < dt) sparkle(f.pos, 6)
-        if (!lineSaid && showT > 1f) { lineSaid = true; ui.showLine(); babble(f, Sound.Mood.HAPPY, force = true) }
-        if (showT > TROPHY_S) { mode = Mode.IDLE; flies.clear(); Diary.note("TROPHY ended"); ui.showDone() }
+        val u = showT; val tau = (2 * PI).toFloat()
+        val cup = flies.firstOrNull { it.gold } ?: return
+        // the Cup: rises from low in front of the player to eye height (3.5-6 s), turning slowly
+        val lift = ease(((u - 3.5f) / 2.5f).coerceIn(0f, 1f))
+        val cy = cupY0 + 0.65f * lift + 0.03f * sin(u * 2f)
+        at(0f, cy, 0f, cup.pos)
+        cup.t += dt; cup.yaw += dt * 30f; cup.pitch = 0f; cup.roll = 3f * sin(u * 1.1f)
+        cup.fade = (u / 1.0f).coerceAtMost(1f) * (if (u > TROPHY_S - 0.8f) ((TROPHY_S - u) / 0.8f).coerceAtLeast(0f) else 1f)
+        cup.vel.fill(0f); body(cup, dt)
+        val cupH = 0.55f * SIZE * cup.scale; val rim = Mesh.RIM_R * SIZE * cup.scale
+        val top = floatArrayOf(cup.pos[0], cup.pos[1] + cupH, cup.pos[2])
+        val tgt = FloatArray(3)
+        val beat = Music.BEAT.toFloat()
+        for (f in flies) {
+            if (f.gold) continue
+            f.t += dt
+            val i = f.showSlot; val a0 = i * tau / CUP_N
+            val pourer = i < 4
+            var pitch = 0f; var face = top
+            when {
+                u < 3.5f -> { // spiral in from high above
+                    val e = ease(((u - i * 0.05f) / 3.2f).coerceIn(0f, 1f))
+                    val a = a0 + u * 1.6f; val r = 0.6f + 2.0f * (1f - e)
+                    at(r * cos(a), cy + 0.25f + (i % 2) * 0.25f + 1.6f * (1f - e), r * sin(a), tgt)
+                }
+                u < 7f || (!pourer && u < 10f) -> { // the lift: two rings carrying it up, wings going hard
+                    val a = a0 + u * 1.2f; val r = if (i % 2 == 0) 0.62f else 0.78f
+                    at(r * cos(a), cy + (if (i % 2 == 0) 0.2f else 0.45f), r * sin(a), tgt)
+                }
+                pourer && u < 10f -> { // the pour: four over the rim, tipped right over
+                    val a = i * tau / 4 + u * 0.4f
+                    tgt[0] = top[0] + showR[0] * 0.24f * cos(a) + showF[0] * 0.24f * sin(a); tgt[1] = top[1] + 0.22f; tgt[2] = top[2] + showR[2] * 0.24f * cos(a) + showF[2] * 0.24f * sin(a)
+                    pitch = -75f * ease(((u - 7f) / 0.6f).coerceIn(0f, 1f))
+                    if (Random.nextFloat() < 0.6f && parts.size < 700) { // the beer pouring in
+                        val v = floatArrayOf((top[0] - f.pos[0]) * 2f, -0.4f, (top[2] - f.pos[2]) * 2f)
+                        parts.add(Pt(f.pos.copyOf(), v, 0f, 0.35f, floatArrayOf(1f, 0.7f, 0.12f, 0.95f), 0.010f, true))
+                    }
+                }
+                else -> { // the toast: everyone round the Cup, tipping to it on the beat
+                    val a = a0 + u * 0.5f; val r = 0.7f + 0.1f * (i % 3)
+                    at(r * cos(a), cy + 0.25f + 0.35f * ((i % 4) / 3f), r * sin(a), tgt)
+                    pitch = -35f * maxOf(0f, sin(u * PI.toFloat() / beat))
+                }
+            }
+            val kin = ((u - i * 0.05f) / 0.8f).coerceIn(0f, 1f)
+            val kout = ((u - (TROPHY_S - 1.4f)) / 1.4f).coerceIn(0f, 1f)
+            f.pos[0] = tgt[0]; f.pos[1] = tgt[1] + 2.2f * kout * kout; f.pos[2] = tgt[2]
+            f.yaw = facing(f.pos, face); f.pitch = pitch; f.roll = 8f * sin(u * 4f + i)
+            f.fade = kin * (1f - kout)
+            f.vel.fill(0f); body(f, dt)
+        }
+        // the foam overflows (9 s), the name comes up, and sparkles on every toast
+        if (u > 9f && clinks == 0) {
+            clinks = 1
+            repeat(24) { k -> val a = k * tau / 24; foamBurst(floatArrayOf(top[0] + showR[0] * rim * cos(a) + showF[0] * rim * sin(a), top[1], top[2] + showR[2] * rim * cos(a) + showF[2] * rim * sin(a)), 4) }
+            snd.clink()
+        }
+        if (u > 10f) { val k = ((u - 10f) / (beat * 2f)).toInt() + 2; if (k > clinks && u < TROPHY_S - 1.4f) { clinks = k; sparkle(top, 14); if (k % 2 == 0) snd.clink() } }
+        if (!lineSaid && u > 9.3f) { lineSaid = true; ui.showLine(); flies.filter { it.showSlot % 5 == 0 && !it.gold }.forEach { babble(it, Sound.Mood.HAPPY, force = true) } }
+        if (u > TROPHY_S) { mode = Mode.IDLE; flies.clear(); Diary.note("CUP ended"); ui.showDone() }
     }
+
     private fun slot(i: Int, out: FloatArray) {
         val x = -1.35f + i * 0.3f; val bow = 0.25f * (x / 1.35f) * (x / 1.35f)
         out[0] = showC[0] + showR[0] * x - showF[0] * bow; out[1] = showC[1]; out[2] = showC[2] + showR[2] * x - showF[2] * bow
     }
     private fun showStep(dt: Float) {
+        if (stunt) { stuntStep(dt); return }
         if (trophy) { trophyStep(dt); return }
         showT += dt
         val beat = Music.BEAT.toFloat()
@@ -1087,7 +1275,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
         drawShadows(live)
         for (f in live) {
             model(f, mM)
-            val glow = if (trophy && mode == Mode.SHOW) 0.8f + 0.2f * sin(showT * 3f) else if (f.id == aimId && mode == Mode.ROUND) aimFill else 0f
+            val glow = if (f.gold) 0.8f + 0.2f * sin(showT * 3f) else if (trophy && mode == Mode.SHOW) 0f else if (f.id == aimId && mode == Mode.ROUND) aimFill else 0f
             // 1 · beer and foam (solid)
             GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_CULL_FACE)
             part(beerProg, beer, mM, f, glow, slosh = true)
@@ -1095,11 +1283,12 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
             part(foamProg, foam, mM, f, glow, slosh = true)
             // 2 · the wings (see-through), flapping from hinges at the mug's upper sides
             GLES20.glDepthMask(false)
-            val w0 = wt
+            val w0 = if (f.wingIdx >= 0) Mesh.WINGS[f.wingIdx] else wt
+            val wPart = wings[if (f.wingIdx >= 0) f.wingIdx else (roundNo - 1).coerceIn(0, 9)]
             GLES20.glUseProgram(wingProg); GLES20.glUniform3f(u(wingProg, "uVein"), w0.vein[0], w0.vein[1], w0.vein[2])
             GLES20.glUniform3f(u(wingProg, "uFilm"), w0.film[0], w0.film[1], w0.film[2])
             GLES20.glUniform1f(u(wingProg, "uBlur"), ((f.beat - 9f) / 10f).coerceIn(0f, 1f))
-            for (side in intArrayOf(1, -1)) {
+            for (side in if (f.noWings) intArrayOf() else intArrayOf(1, -1)) {
                 val sal = if (side == 1) f.saluteWing else 0f
                 val flap = 12f + f.wingAmp * sin(f.wingPh)
                 val ang = flap * (1f - sal) + 78f * sal
@@ -1111,7 +1300,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                 Matrix.scaleM(mTmp, 0, w0.size, w0.size, w0.size)
                 Matrix.multiplyMM(wM, 0, mM, 0, mTmp, 0)
                 GLES20.glUniform1f(u(wingProg, "uBend"), -0.12f * cos(f.wingPh - 0.6f) * (1f - sal))
-                part(wingProg, wings[(roundNo - 1).coerceIn(0, 9)], wM, f, glow, slosh = false)
+                part(wingProg, wPart, wM, f, glow, slosh = false)
             }
             GLES20.glUniform1f(u(wingProg, "uBend"), 0f)
             // 3 · the glass: its far side first, then its near side

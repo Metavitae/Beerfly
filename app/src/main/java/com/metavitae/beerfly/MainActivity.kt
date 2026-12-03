@@ -197,26 +197,11 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
                     setTextColor(Color.WHITE); setHintTextColor(0x88FFFFFF.toInt()); textSize = 20f; gravity = Gravity.CENTER
                     background = panel(16f); setPadding(dp(16), dp(10), dp(16), dp(10))
                 }
-                card.addView(name, wide(0, 14))
-                card.addView(small(say("Bar night? The code the MC gives you (leave it empty at home)", "¿Noche de bar? El código que da el MC (vacío en casa)")), wide(0, 4))
-                val codeBox = EditText(this).apply {
-                    setText(barCode); hint = "K7RM"; setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                    filters = arrayOf(android.text.InputFilter.AllCaps(), android.text.InputFilter.LengthFilter(6))
-                    setTextColor(Color.WHITE); setHintTextColor(0x55FFFFFF.toInt()); textSize = 20f; gravity = Gravity.CENTER; letterSpacing = 0.3f
-                    background = panel(16f); setPadding(dp(16), dp(10), dp(16), dp(10))
-                }
-                card.addView(codeBox, wide(0, 20))
+                card.addView(name, wide(0, 20))
                 card.addView(btn(say("Next", "Siguiente"), primary = true) {
                     val nm = name.text.toString().trim().take(16).ifEmpty { say("You", "Tú") }
-                    val code = codeBox.text.toString().uppercase().replace(" ", "")
-                    if (code.isNotEmpty() && (code.length != 4 || code.any { it !in codeChars })) {
-                        codeBox.error = say("4 letters or numbers, as the MC said them", "4 letras o números, como los dijo el MC"); return@btn
-                    }
-                    prefs.edit().putString("name", nm).putString("code", code).putString("codeDay", barDay()).apply(); gl?.playerName = nm
+                    prefs.edit().putString("name", nm).apply(); gl?.playerName = nm
                     door.phone = nm
-                    if (code != barCode) { nlMatch = null; nlSent = false }
-                    barCode = code
-                    if (code.isNotEmpty()) { door.join(nm); Diary.note("NIGHTLIFE bar night, code entered, $nm joins" + if (door.found) "" else " (door not heard yet: keeps trying 30 s)") }
                     askNotesOnce(); setupCard(2)
                 }, wide(0, 0))
             }
@@ -232,7 +217,28 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
                 card.addView(small(say("When does the warning come?", "¿Cuándo llega el aviso?")))
                 card.addView(row(chip(say("Right away", "Enseguida"), !surprise) { surprise = false; prefs.edit().putBoolean("surprise", false).apply(); setupCard(2) },
                     chip(say("Surprise (1–3 min)", "Sorpresa (1–3 min)"), surprise) { surprise = true; prefs.edit().putBoolean("surprise", true).apply(); setupCard(2) }), wide(0, 24))
-                card.addView(btn(say("Scan the room", "Escanear el cuarto"), primary = true) { scanPhase() }, wide(0, 0))
+                // founder 12-02: the bar code box sits at the END of the gameplay choices for a player who bought the game
+                // (a copy not bought yet will ask for it on the start screen; nothing is sold yet, so the Lab counts as bought)
+                card.addView(small(say("Bar night? The code the MC gives you (leave it empty at home)", "¿Noche de bar? El código que da el MC (vacío en casa)")), wide(0, 4))
+                val codeBox = EditText(this).apply {
+                    setText(barCode); hint = "K7RM"; setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    filters = arrayOf(android.text.InputFilter.AllCaps(), android.text.InputFilter.LengthFilter(6))
+                    setTextColor(Color.WHITE); setHintTextColor(0x55FFFFFF.toInt()); textSize = 20f; gravity = Gravity.CENTER; letterSpacing = 0.3f
+                    background = panel(16f); setPadding(dp(16), dp(10), dp(16), dp(10))
+                }
+                card.addView(codeBox, wide(0, 24))
+                card.addView(btn(say("Scan the room", "Escanear el cuarto"), primary = true) {
+                    val code = codeBox.text.toString().uppercase().replace(" ", "")
+                    if (code.isNotEmpty() && (code.length != 4 || code.any { it !in codeChars })) {
+                        codeBox.error = say("4 letters or numbers, as the MC said them", "4 letras o números, como los dijo el MC"); return@btn
+                    }
+                    prefs.edit().putString("code", code).putString("codeDay", barDay()).apply()
+                    if (code != barCode) { nlMatch = null; nlSent = false }
+                    barCode = code
+                    val nm = gl?.playerName ?: "You"
+                    if (code.isNotEmpty()) { door.join(nm); Diary.note("NIGHTLIFE bar night, code entered, $nm joins" + if (door.found) "" else " (door not heard yet: keeps trying 30 s)") }
+                    scanPhase()
+                }, wide(0, 0))
                 card.addView(btn(say("Back", "Atrás"), quiet = true) { setupCard(1) }, wide(14, 0))
             }
         }
@@ -486,8 +492,14 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         // founder 2026-12-02: celebrations between the rounds (music, cheers, fireworks over the whole play area);
         // the last round keeps its fireworks for the finale with the trophy
         if (roundNo < 10) { music?.fanfare(roundNo); g.celebrate(false); Diary.note("CELEBRATION round $roundNo: fanfare, cheers, fireworks") }
-        // the celebration (and a last catch landing), then the scoreboard
-        timer.postDelayed({ scoreboard(why, secs) }, if (roundNo < 10) 4800 else 1800)
+        // founder 12-02 ("1 and 2"): after the fireworks start, the beerflies' stunt for this round, then the scoreboard
+        // (a safety: the scoreboard comes after 16 s whatever happens)
+        if (roundNo < 10) {
+            val r = roundNo
+            stuntWhy = why; stuntSecs = secs
+            timer.postDelayed({ if (phase == "score" && roundNo == r) g.startStunt(r) }, 1500)
+            timer.postDelayed({ if (phase == "score" && roundNo == r && stuntWhy != null) { stuntWhy = null; scoreboard(why, secs) } }, 16_000)
+        } else timer.postDelayed({ scoreboard(why, secs) }, 1800)
     }
 
     private fun scoreboard(why: String, secs: Long) {
@@ -538,6 +550,12 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         big.text = if (endKind == "trophy") "${gl?.playerName ?: ""}\n" + say("%d of %d caught", "%d de %d atrapados").format(gameCaught, gameOffered)
                    else say("Until the next game!", "¡Hasta el próximo juego!")
         big.alpha = 0f; big.visibility = View.VISIBLE; big.animate().alpha(1f).setDuration(400).start()
+    }.let { }
+    private var stuntWhy: String? = null; private var stuntSecs = 0L
+    override fun stuntDone() = ui.post {
+        val w = stuntWhy ?: return@post
+        stuntWhy = null
+        if (phase == "score") scoreboard(w, stuntSecs)
     }.let { }
     override fun showDone() = ui.post {
         big.animate().alpha(0f).setDuration(300).withEndAction { big.visibility = View.GONE }.start()

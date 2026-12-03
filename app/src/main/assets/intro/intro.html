@@ -236,7 +236,10 @@ function makeK() {
 
 /* the approved Beerfly logo (round 5 holo foil, Chat 2026-12-02) with a light sweep across its foil */
 function makeLogo() {
-  const t = new THREE.TextureLoader().load('logo.png'); t.minFilter = THREE.LinearFilter;
+  // in the app the picture comes through the Kithe bridge as text: Android's web view treats a picture file as another
+  // site's and will not let 3D drawing use it (it came out as a black square on the 8T, 12-02)
+  let logoUrl = 'logo.png'; if (APP) { try { const b = K_.asset64('intro/logo.png'); if (b) logoUrl = 'data:image/png;base64,' + b; } catch (e) { } }
+  const t = new THREE.TextureLoader().load(logoUrl); t.minFilter = THREE.LinearFilter;
   const m = new THREE.ShaderMaterial({
     uniforms: { map: { value: t }, sweep: { value: -1 }, op: { value: 0 } }, transparent: true, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

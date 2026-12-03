@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         if (phase != "setup") Diary.note("app left during $phase")
         if (phase in setOf("wait", "warn", "round", "score", "show", "end", "rescan", "find")) roomLost = true
     }
-    override fun onDestroy() { super.onDestroy(); timer.removeCallbacksAndMessages(null); gl?.close(); snd.close(); music?.release() }
+    override fun onDestroy() { HoloWidget.set(this, "idle"); super.onDestroy(); timer.removeCallbacksAndMessages(null); gl?.close(); snd.close(); music?.release() }
 
     // ------------------------------------------------------------------ setup: two cards
     private fun setupCard(n: Int) {
@@ -207,7 +207,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private fun waitPhase() {
         val g = gl ?: return
         phase = "wait"; topBox.visibility = View.GONE; bar.removeAllViews(); cardVis = View.GONE; hud.showAim = false
-        g.startWait()
+        g.startWait(); HoloWidget.set(this, "wait", roundNo)
         // founder Dec 2 after a full 10-round game: "the timing in between rounds was endless" -> 1-3 min (was 1-10)
         val delay = if (surprise) (60_000L + Random.nextLong(2 * 60_000L)) else 400L
         Diary.note("waiting %.0f s before the warning (%s)".format(delay / 1000f, if (surprise) "surprise" else "right away"))
@@ -227,6 +227,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
             val left = until - SystemClock.uptimeMillis()
             if (left <= 0) { hud.glow = 0f; hud.warnText = ""; launch(); return }
             val s = ((left + 999) / 1000).toInt()
+            HoloWidget.set(this, "warn", roundNo, s)   // the widget shimmers and counts down
             hud.warnText = say("Beerflies coming · %d", "Vienen beerflies · %d").format(s)
             // the last three seconds: one short buzz each
             if (s != lastS && s <= 3) vibrate(longArrayOf(0, 350))
@@ -237,6 +238,12 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         // the chime again every 10 s
         var k = 10_000L; while (k < total) { timer.postDelayed({ snd.chime(); vibrate(longArrayOf(0, 600, 200, 600)) }, k); k += 10_000L }
         tick()
+    }
+
+    /** they're out and the player is away: the widget shimmers fast until he's back (1 minute at most) */
+    private fun widgetOut(n: Int) {
+        if (resumed || n >= 150 || (phase != "round" && phase != "rescan" && phase != "find" && phase != "launching")) { if (phase == "round") HoloWidget.set(this, "play", roundNo); return }
+        HoloWidget.set(this, "out", roundNo); timer.postDelayed({ widgetOut(n + 1) }, 400)
     }
 
     /** they're out and the player is still away: a strong buzz every 4 s until he opens the app (1 minute at most) */
@@ -283,7 +290,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         val g = gl ?: return
         snd.launch(); vibrate(longArrayOf(0, 900, 200, 900))
         Diary.note("LAUNCH round $roundNo · $roundMin min · app ${if (resumed) "open" else "in the background"}${if (roomLost) " · room lost (app was left): rescan first" else ""}")
-        if (!resumed) { notifyOut(); nagUntilBack(0) }
+        if (!resumed) { notifyOut(); nagUntilBack(0); widgetOut(0) }
         if (roomLost) { phase = "launching"; recover(fresh = true); return }
         phase = "round"
         g.startRound(roundNo)
@@ -292,7 +299,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     }
 
     private fun playing() {
-        hud.showAim = true; hud.poke()
+        hud.showAim = true; hud.poke(); HoloWidget.set(this, "play", roundNo)
         topBox.visibility = View.VISIBLE
         bar.removeAllViews()
         clock()
@@ -427,6 +434,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         card.addView(text(line, 22f, true), wide(0, 6))
         card.addView(text(say("missed aims %d · dodges %d", "apuntadas fallidas %d · esquivadas %d").format(g.misses, g.dodges), 15f, false).apply { alpha = 0.8f }, wide(0, 24))
         card.addView(text(say("Game so far: %d of %d", "Juego hasta ahora: %d de %d").format(gameCaught, gameOffered), 18f, true), wide(0, 20))
+        HoloWidget.set(this, "score", roundNo)
         Diary.note("SCOREBOARD round $roundNo · $line · misses ${g.misses} · dodges ${g.dodges} · game $gameCaught of $gameOffered")
         if (last) {
             card.addView(btn(say("The trophy", "El trofeo"), primary = true) { trophy() }, wide(0, 0))
@@ -469,7 +477,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     }.let { }
 
     private fun endCard() {
-        phase = "end"
+        phase = "end"; HoloWidget.set(this, "idle")
         card.removeAllViews(); cardVis = View.VISIBLE
         Diary.note("GAME over · $gameCaught of $gameOffered caught · ${gameSecs / 60}:${String.format(Locale.US, "%02d", gameSecs % 60)} of rounds")
         card.addView(text(say("Game over", "Fin del juego"), 26f, true), wide(0, 8))

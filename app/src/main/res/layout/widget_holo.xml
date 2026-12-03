@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Beerfly widget: the holographic logo, and one line saying what the game is doing -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:padding="8dp">
+    <ImageView android:id="@+id/w_logo" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_marginBottom="18dp" android:scaleType="fitCenter" android:contentDescription="Beerfly"
+        android:src="@mipmap/ic_fg" />
+    <TextView android:id="@+id/w_text" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal" android:gravity="center" android:maxLines="2"
+        android:text="Beerfly" android:textColor="#FFF2A81D" android:textSize="13sp" android:textStyle="bold"
+        android:shadowColor="#FF000000" android:shadowRadius="4" />
+</FrameLayout>

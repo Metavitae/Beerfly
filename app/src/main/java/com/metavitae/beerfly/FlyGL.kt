@@ -101,6 +101,8 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
     private var depthOn = false
     @Volatile var mode = Mode.IDLE; private set
     @Volatile var playerName = "You"
+    /** called on the drawing thread after each frame (the TV picture for Nightlife) */
+    @Volatile var afterDraw: ((Int, Int) -> Unit)? = null
 
     // ---- what the overlay reads every frame
     @Volatile var aimFill = 0f; private set
@@ -329,6 +331,7 @@ class FlyGL(private val a: Activity, private val ui: Ui, private val snd: Sound)
                 if (fw.busy) { fw.step(dt); drawFireworks() }
             }
             buzzStep()
+            afterDraw?.invoke(w, h)   // Nightlife: this phone's own view for the bar's TVs, only while on air
         } catch (e: Exception) {
             Diary.note("frame error: ${e.javaClass.simpleName} ${e.message}")
         }

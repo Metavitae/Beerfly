@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         Diary.init(this)
         Diary.note("--- Beerfly Lab ${packageManager.getPackageInfo(packageName, 0).versionName} opened · ${Build.MODEL}")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        nlOpen()
         roundMin = prefs.getInt("roundMin", 3); warnTest = prefs.getBoolean("warnTest", false); surprise = prefs.getBoolean("surprise", false)
         build()
         music = runCatching { Music(this).also { it.warmUp() } }.getOrNull()
@@ -105,6 +106,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private fun startAr() {
         if (gl != null) return
         val g = FlyGL(this, this, snd); gl = g; hud.gl = g
+        share = ScreenShare(door).also { sh -> g.afterDraw = { w, h -> sh.after(w, h) } }
         g.playerName = prefs.getString("name", say("You", "Tú")) ?: "You"
         root.addView(g.view, 0, FrameLayout.LayoutParams(-1, -1))
         if (!g.resume()) { message(say("Google AR could not start", "Google AR no pudo iniciar"), g.failed ?: ""); return }
@@ -117,16 +119,54 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         gl?.let { if (hasCam() && !it.resume()) message(say("Google AR could not start", "Google AR no pudo iniciar"), it.failed ?: "") }
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(1)
         if (phase != "setup") Diary.note("back in the app during $phase")
+        if (nlMatch != null && !nlSent && phase in setOf("round", "score", "show")) nlOffer()
         if (phase == "round" && roomLost) { timer.removeCallbacksAndMessages(null); recover(fresh = false) }
     }
     override fun onPause() {
         super.onPause(); resumed = false; gl?.pause()
+        door.stopOffer()   // no camera picture while away: off the TVs
         if (phase != "setup") Diary.note("app left during $phase")
         if (phase in setOf("wait", "warn", "round", "score", "show", "end", "rescan", "find")) roomLost = true
     }
-    override fun onDestroy() { HoloWidget.set(this, "idle"); super.onDestroy(); timer.removeCallbacksAndMessages(null); gl?.close(); snd.close(); music?.release() }
+    override fun onDestroy() { HoloWidget.set(this, "idle"); door.close(); share?.close(); super.onDestroy(); timer.removeCallbacksAndMessages(null); gl?.close(); snd.close(); music?.release() }
 
     // ------------------------------------------------------------------ setup: two cards
+    // ------------------------------------------------------------------ Nightlife, the bar's console (founder 12-02 "build it please")
+    // One door on the bar's Wi-Fi (NightlifeDoor, copied from Marblation): the player joins with the MC's daily code,
+    // this phone's own view goes to the TVs when Nightlife puts it on air (a catch asks for it at once), the result after.
+    private lateinit var door: NightlifeDoor
+    private var share: ScreenShare? = null
+    /** today's player code from the MC; "" = playing on our own, nothing goes to Nightlife */
+    private var barCode = ""
+    private var nlMatch: String? = null
+    private var nlSent = false
+    private val codeChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    /** the bar day runs 06:00 to 06:00 by the phone's clock (Nightlife's rule) */
+    private fun barDay() = java.time.LocalDateTime.now().minusHours(6).toLocalDate().toString()
+    private fun nlOpen() {
+        door = NightlifeDoor(this, "beerfly") { Diary.note(it) }
+        door.phone = prefs.getString("name", "") ?: ""
+        barCode = if (prefs.getString("codeDay", "") == barDay()) prefs.getString("code", "") ?: "" else ""
+        door.open()
+    }
+    private fun nlOffer() {
+        if (barCode.isEmpty()) return
+        val m = nlMatch ?: (door.beaconMatch ?: "beerfly-" + System.currentTimeMillis() / 1000).also { nlMatch = it; Diary.note("NIGHTLIFE match $it, ${if (door.found) "door found" else "door not heard yet"}") }
+        door.offer(m)
+    }
+    private fun nlResult() {
+        if (barCode.isEmpty() || nlSent) return
+        nlSent = true
+        val m = nlMatch ?: door.beaconMatch ?: ("beerfly-" + System.currentTimeMillis() / 1000)
+        val nm = gl?.playerName ?: "You"
+        val res = org.json.JSONObject().put("game", "beerfly").put("match", m).put("ended", java.time.Instant.now().toString())
+            .put("players", org.json.JSONArray().put(org.json.JSONObject().put("name", nm).put("place", 1).put("score", gameCaught)))
+            .put("note", "caught $gameCaught of $gameOffered")
+        door.send("/result", res.toString(), forMs = 60_000)
+        door.send("/free", org.json.JSONObject().put("match", m).put("result", res).toString(), forMs = 60_000)
+        door.stopOffer()
+    }
+
     /** the logo as a live tilting hologram (founder 12-02, route 1); false if the picture can't be read */
     private var holoBmp: android.graphics.Bitmap? = null
     private fun addHolo(sizeDp: Int, bottom: Int = 6): Boolean {
@@ -157,15 +197,33 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
                     setTextColor(Color.WHITE); setHintTextColor(0x88FFFFFF.toInt()); textSize = 20f; gravity = Gravity.CENTER
                     background = panel(16f); setPadding(dp(16), dp(10), dp(16), dp(10))
                 }
-                card.addView(name, wide(0, 20))
+                card.addView(name, wide(0, 14))
+                card.addView(small(say("Bar night? The code the MC gives you (leave it empty at home)", "¿Noche de bar? El código que da el MC (vacío en casa)")), wide(0, 4))
+                val codeBox = EditText(this).apply {
+                    setText(barCode); hint = "K7RM"; setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    filters = arrayOf(android.text.InputFilter.AllCaps(), android.text.InputFilter.LengthFilter(6))
+                    setTextColor(Color.WHITE); setHintTextColor(0x55FFFFFF.toInt()); textSize = 20f; gravity = Gravity.CENTER; letterSpacing = 0.3f
+                    background = panel(16f); setPadding(dp(16), dp(10), dp(16), dp(10))
+                }
+                card.addView(codeBox, wide(0, 20))
                 card.addView(btn(say("Next", "Siguiente"), primary = true) {
                     val nm = name.text.toString().trim().take(16).ifEmpty { say("You", "Tú") }
-                    prefs.edit().putString("name", nm).apply(); gl?.playerName = nm
+                    val code = codeBox.text.toString().uppercase().replace(" ", "")
+                    if (code.isNotEmpty() && (code.length != 4 || code.any { it !in codeChars })) {
+                        codeBox.error = say("4 letters or numbers, as the MC said them", "4 letras o números, como los dijo el MC"); return@btn
+                    }
+                    prefs.edit().putString("name", nm).putString("code", code).putString("codeDay", barDay()).apply(); gl?.playerName = nm
+                    door.phone = nm
+                    if (code != barCode) { nlMatch = null; nlSent = false }
+                    barCode = code
+                    if (code.isNotEmpty()) { door.join(nm); Diary.note("NIGHTLIFE bar night, code entered, $nm joins" + if (door.found) "" else " (door not heard yet: keeps trying 30 s)") }
                     askNotesOnce(); setupCard(2)
                 }, wide(0, 0))
             }
             2 -> {
-                card.addView(text(say("The round", "La ronda"), 28f, true), wide(0, 18))
+                card.addView(text(say("The round", "La ronda"), 28f, true), wide(0, if (barCode.isEmpty()) 18 else 6))
+                if (barCode.isNotEmpty()) card.addView(small(say("Bar night · code $barCode · ", "Noche de bar · código $barCode · ") +
+                    if (door.found) say("Nightlife found", "Nightlife encontrado") else say("Nightlife not found on this Wi-Fi yet", "Nightlife aún no está en este Wi-Fi")), wide(0, 16))
                 card.addView(small(say("Round time (it also ends when all ten are caught)", "Tiempo de la ronda (también acaba al atrapar los diez)")))
                 card.addView(row(*intArrayOf(2, 3, 5).map { m -> chip("$m min", roundMin == m) { roundMin = m; prefs.edit().putInt("roundMin", m).apply(); setupCard(2) } }.toTypedArray()), wide(0, 14))
                 card.addView(small(say("Warning before it starts", "Aviso antes de empezar")))
@@ -291,7 +349,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private var roomLost = false
     private var rescanFrom = 0L
     private val wingNames = listOf("Moth", "Butterfly", "Lacewing", "Bee", "Cicada", "Mayfly", "Hummingbird", "Swallow", "Dragonfly", "Hornet-jet")
-    private fun newGame() { roundNo = 1; gameCaught = 0; gameOffered = 0; gameSecs = 0L }
+    private fun newGame() { roundNo = 1; gameCaught = 0; gameOffered = 0; gameSecs = 0L; nlMatch = null; nlSent = false; if (::door.isInitialized) door.stopOffer() }
 
     private fun launch() {
         val g = gl ?: return
@@ -307,6 +365,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
 
     private fun playing() {
         hud.showAim = true; hud.poke(); HoloWidget.set(this, "play", roundNo)
+        nlOffer()   // bar night: this phone can show the match on the TVs
         topBox.visibility = View.VISIBLE
         bar.removeAllViews()
         clock()
@@ -411,6 +470,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     override fun caught(count: Int, total: Int, x: Float, y: Float) = ui.post {
         vibrate(longArrayOf(0, 60, 40, 90))
         hud.caught(gl?.playerName ?: "", x, y)
+        if (barCode.isNotEmpty()) door.moment()   // a catch: this phone to the TVs at once
         if (phase == "round" && count >= total) endRound(say("All caught!", "¡Todos atrapados!"))
     }.let { }
 
@@ -486,6 +546,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
 
     private fun endCard() {
         phase = "end"; HoloWidget.set(this, "idle")
+        nlResult()
         card.removeAllViews(); cardVis = View.VISIBLE
         Diary.note("GAME over · $gameCaught of $gameOffered caught · ${gameSecs / 60}:${String.format(Locale.US, "%02d", gameSecs % 60)} of rounds")
         addHolo(130, 12)

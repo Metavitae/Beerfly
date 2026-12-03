@@ -50,7 +50,8 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private lateinit var topBox: LinearLayout
     private lateinit var step: TextView; private lateinit var top: TextView; private lateinit var sub: TextView
     private lateinit var bar: LinearLayout
-    private lateinit var card: LinearLayout
+    private lateinit var card: LinearLayout; private lateinit var cardBox: android.widget.ScrollView
+    private var cardVis: Int get() = cardBox.visibility; set(v) { cardBox.visibility = v; card.visibility = v; if (v == View.VISIBLE) cardBox.scrollTo(0, 0) }
     private lateinit var big: TextView
     private var gl: FlyGL? = null
     private val snd = Sound()
@@ -129,12 +130,12 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private fun setupCard(n: Int) {
         phase = "setup"; hud.showAim = false; hud.glow = 0f; big.visibility = View.GONE
         topBox.visibility = View.GONE; bar.removeAllViews()
-        card.removeAllViews(); card.visibility = View.VISIBLE
+        card.removeAllViews(); cardVis = View.VISIBLE
         when (n) {
             1 -> {
                 // the approved logo (Chat 2026-12-02: "where the Lab shows its title, show the full logo")
                 val logo = runCatching { assets.open("intro/logo.png").use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }) } }.getOrNull()
-                if (logo != null) card.addView(android.widget.ImageView(this).apply { setImageBitmap(logo); adjustViewBounds = true; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xFF0B0F1A.toInt()) } }, LinearLayout.LayoutParams(dp(200), dp(200)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; setMargins(0, 0, 0, dp(6)) })
+                if (logo != null) card.addView(android.widget.ImageView(this).apply { setImageBitmap(logo); adjustViewBounds = true; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xFF0B0F1A.toInt()) } }, LinearLayout.LayoutParams(dp(150), dp(150)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; setMargins(0, 0, 0, dp(6)) })
                 else card.addView(text("Beerfly", 34f, true).apply { setTextColor(GOLD) })
                 card.addView(small(say("Lab 0.1 · one phone · one round", "Lab 0.1 · un teléfono · una ronda")), wide(0, 18))
                 listOf(
@@ -182,7 +183,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private var scanOk = false
     private fun scanPhase() {
         val g = gl ?: return
-        phase = "scan"; card.visibility = View.GONE; topBox.visibility = View.VISIBLE; bar.removeAllViews(); scanOk = false
+        phase = "scan"; cardVis = View.GONE; topBox.visibility = View.VISIBLE; bar.removeAllViews(); scanOk = false
         g.forgetMarker()
         g.startScan()
         message(say("Step 1 of 2 · scan", "Paso 1 de 2 · escanear"), say("Walk all over the room you'll play in", "Camina por todo el cuarto donde vas a jugar"),
@@ -205,7 +206,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     // ------------------------------------------------------------------ waiting: nothing on screen (founder: "catch them distracted")
     private fun waitPhase() {
         val g = gl ?: return
-        phase = "wait"; topBox.visibility = View.GONE; bar.removeAllViews(); card.visibility = View.GONE; hud.showAim = false
+        phase = "wait"; topBox.visibility = View.GONE; bar.removeAllViews(); cardVis = View.GONE; hud.showAim = false
         g.startWait()
         // founder Dec 2 after a full 10-round game: "the timing in between rounds was endless" -> 1-3 min (was 1-10)
         val delay = if (surprise) (60_000L + Random.nextLong(2 * 60_000L)) else 400L
@@ -332,7 +333,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private fun findPicture(fresh: Boolean) {
         val g = gl ?: return
         phase = "find"; findFresh = fresh; findFrom = SystemClock.uptimeMillis()
-        hud.showAim = false; hud.glow = 0f; hud.warnText = ""; hud.showFrame = true; hud.poke(); card.visibility = View.GONE
+        hud.showAim = false; hud.glow = 0f; hud.warnText = ""; hud.showFrame = true; hud.poke(); cardVis = View.GONE
         topBox.visibility = View.VISIBLE; bar.removeAllViews()
         g.relocate()
         Diary.note("FIND the picture (${if (fresh) "before round $roundNo" else "mid-round $roundNo, clock stopped"})")
@@ -362,7 +363,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private fun rescan(fresh: Boolean) {
         val g = gl ?: return
         phase = "rescan"; scanOk = false; rescanFrom = SystemClock.uptimeMillis()
-        hud.showAim = false; hud.glow = 0f; hud.warnText = ""; card.visibility = View.GONE
+        hud.showAim = false; hud.glow = 0f; hud.warnText = ""; cardVis = View.GONE
         topBox.visibility = View.VISIBLE; bar.removeAllViews()
         g.startScan()
         Diary.note("RESCAN started (${if (fresh) "before round $roundNo" else "mid-round $roundNo, clock stopped"})")
@@ -418,7 +419,7 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private fun scoreboard(why: String, secs: Long) {
         val g = gl ?: return
         topBox.visibility = View.GONE
-        card.removeAllViews(); card.visibility = View.VISIBLE
+        card.removeAllViews(); cardVis = View.VISIBLE
         card.addView(small(why), wide(0, 6))
         val last = roundNo >= 10
         card.addView(text(if (last) say("Final scoreboard", "Marcador final") else say("Round %d of 10", "Ronda %d de 10").format(roundNo), 30f, true).apply { setTextColor(GOLD) }, wide(0, 18))
@@ -441,20 +442,20 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
     private fun nextRound() {
         if (phase != "score") return
         roundNo++; Diary.note("next round: $roundNo")
-        card.visibility = View.GONE; waitPhase()
+        cardVis = View.GONE; waitPhase()
     }
 
     // ------------------------------------------------------------------ the game's end: the trophy beerfly, then the "Curtain call"
     private fun trophy() {
         val g = gl ?: return
         if (phase != "score") return
-        phase = "show"; endKind = "trophy"; card.visibility = View.GONE; topBox.visibility = View.GONE
+        phase = "show"; endKind = "trophy"; cardVis = View.GONE; topBox.visibility = View.GONE
         g.startTrophy(); g.celebrate(true); music?.finale(); Diary.note("FINALE: march, crowd, fireworks")
     }
     private fun curtain() {
         val g = gl ?: return
         if (phase != "score" && phase != "show") return
-        phase = "show"; endKind = "curtain"; card.visibility = View.GONE; topBox.visibility = View.GONE
+        phase = "show"; endKind = "curtain"; cardVis = View.GONE; topBox.visibility = View.GONE
         g.startShow(); music?.play()
     }
     override fun showLine() = ui.post {
@@ -469,11 +470,11 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
 
     private fun endCard() {
         phase = "end"
-        card.removeAllViews(); card.visibility = View.VISIBLE
+        card.removeAllViews(); cardVis = View.VISIBLE
         Diary.note("GAME over · $gameCaught of $gameOffered caught · ${gameSecs / 60}:${String.format(Locale.US, "%02d", gameSecs % 60)} of rounds")
         card.addView(text(say("Game over", "Fin del juego"), 26f, true), wide(0, 8))
         card.addView(text(say("%d of %d beerflies caught", "%d de %d beerflies atrapadas").format(gameCaught, gameOffered), 18f, true).apply { setTextColor(GOLD) }, wide(0, 22))
-        card.addView(btn(say("New game (same room)", "Juego nuevo (mismo cuarto)"), primary = true) { Diary.note("new game, same room"); newGame(); card.visibility = View.GONE; waitPhase() }, wide(0, 10))
+        card.addView(btn(say("New game (same room)", "Juego nuevo (mismo cuarto)"), primary = true) { Diary.note("new game, same room"); newGame(); cardVis = View.GONE; waitPhase() }, wide(0, 10))
         card.addView(btn(say("New room", "Cuarto nuevo")) { Diary.note("new room"); newGame(); scanPhase() }, wide(0, 10))
         card.addView(btn(say("Change the round", "Cambiar la ronda"), quiet = true) { gl?.idle(); newGame(); setupCard(2) }, wide(6, 0))
     }
@@ -499,8 +500,11 @@ class MainActivity : ComponentActivity(), FlyGL.Ui {
         root.addView(topBox, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(12), dp(34), dp(12), 0) })
         bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(14), 0, dp(14), dp(30)) })
-        card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(26), dp(28), dp(26), dp(28)); setBackgroundColor(0xF01A1410.toInt()); visibility = View.GONE; isClickable = true }
-        root.addView(card, FrameLayout.LayoutParams(-1, -1))
+        card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(26), dp(28), dp(26), dp(28)); visibility = View.GONE; isClickable = true }
+        // the card scrolls when it is taller than the screen (founder 12-02: the start was cut off at the bottom on the 8T)
+        cardBox = android.widget.ScrollView(this).apply { isFillViewport = true; setBackgroundColor(0xF01A1410.toInt()); visibility = View.GONE; isVerticalScrollBarEnabled = false }
+        cardBox.addView(card, FrameLayout.LayoutParams(-1, -2))
+        root.addView(cardBox, FrameLayout.LayoutParams(-1, -1))
         big = text("", 34f, true).apply { gravity = Gravity.CENTER; setTextColor(GOLD); setShadowLayer(14f, 0f, 2f, Color.BLACK); visibility = View.GONE }
         root.addView(big, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(20), dp(120), dp(20), 0) })
         setContentView(root)

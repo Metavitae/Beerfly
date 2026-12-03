@@ -11,8 +11,8 @@ android {
         applicationId = "com.metavitae.beerfly"
         minSdk = 29
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.5.3"
+        versionCode = 14
+        versionName = "0.5.4"
     }
     // Test-only key (not a release key) kept in the repo so every CI build installs over the last one.
     signingConfigs {
